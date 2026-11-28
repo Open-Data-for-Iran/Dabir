@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dabir documentation</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 0; }
+  main > section { overflow: auto; min-height: 0; }
+  #nav-docs { border-right: 1px solid var(--line); background: var(--panel); padding: 12px 0; }
+  #nav-docs h4 { margin: 14px 16px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 500; }
+  #nav-docs a { display: block; padding: 3px 16px; color: var(--ink); font-size: 13.5px; }
+  #nav-docs a:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); text-decoration: none; }
+  #nav-docs a.on { background: color-mix(in srgb, var(--sel) 18%, transparent); font-weight: 600; }
+  #doc { padding: 24px 32px 64px; }
+  article { max-width: 820px; margin: 0 auto; font-size: 15px; line-height: 1.65; }
+  article h1 { font: 600 28px/1.25 var(--od-font-display), var(--od-font-persian); margin: 0 0 16px; }
+  article h2 { font-size: 21px; margin: 32px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  article h3 { font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--ink); margin: 24px 0 6px; }
+  article code { font-family: var(--mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  article pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; overflow: auto; }
+  article pre code { border: 0; padding: 0; background: none; }
+  article table { margin: 12px 0; font-size: 13.5px; }
+  article th, article td { white-space: normal; vertical-align: top; padding: 4px 8px; }
+  article th { position: static; }
+  article blockquote { margin: 12px 0; padding: 2px 14px; border-left: 3px solid var(--line); color: var(--muted); }
+  article img { max-width: 100%; }
+  article .nolink { border-bottom: 1px dotted var(--muted); cursor: help; }
+  @media (max-width: 760px) {
+    main { display: block; overflow: auto; }
+    #nav-docs { border-right: 0; border-bottom: 1px solid var(--line); }
+    #doc { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<header><span id="nav"></span><span class="grow"></span><span id="status" class="muted"></span></header>
+<main>
+  <section id="nav-docs"></section>
+  <section id="doc"><article id="article"><div class="empty">Loading…</div></article></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script type="module">
+import { $, esc, api, params, header } from "/static/common.js";
+
+header(null, "manual");
+let current = params.get("page") || "docs/index.md";
+
+// A link in a page, resolved against the page's own path: "../concepts/statuses.md#x" seen from
+// docs/guides/cli.md is docs/concepts/statuses.md, anchor x.
+function resolve(href) {
+  const u = new URL(href, `https://repo.invalid/${current}`);
+  return { path: decodeURIComponent(u.pathname.slice(1)), hash: u.hash };
+}
+const slug = (t) => t.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+
+async function show(path, hash = "", push = true) {
+  let body;
+  try { body = await api(`/api/manual/${path}`); }
+  catch (e) {
+    $("#article").innerHTML = `<div class="empty err">${esc(e.message)}</div>`;
+    if (!$("#nav-docs").innerHTML) $("#nav-docs").innerHTML = "";
+    return;
+  }
+  current = body.path;
+  if (push) history.pushState({ path: current }, "", `/manual?page=${encodeURIComponent(current)}${hash}`);
+  renderNav(body.nav);
+  if (typeof marked === "undefined") {  // no network for the Markdown renderer: show the source
+    $("#article").innerHTML = `<p class="note muted">The Markdown renderer could not be loaded; this is the page's source.</p><pre>${esc(body.markdown)}</pre>`;
+    return;
+  }
+  const html = marked.parse(body.markdown);
+  $("#article").innerHTML = typeof DOMPurify === "undefined" ? html : DOMPurify.sanitize(html);
+  fixLinks();
+  const h1 = $("#article h1");
+  const title = h1 ? h1.textContent : current;
+  document.title = title === "Dabir documentation" ? title : `${title} · Dabir documentation`;
+  const target = hash ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+  if (target) target.scrollIntoView(); else $("#doc").scrollTop = 0;
+}
+
+function renderNav(nav) {
+  $("#nav-docs").innerHTML = nav.map((s) => `<h4>${esc(s.title)}</h4>` +
+    s.pages.map((p) => `<a href="/manual?page=${encodeURIComponent(p.path)}" data-path="${esc(p.path)}" class="${p.path === current ? "on" : ""}">${esc(p.title)}</a>`).join("")).join("");
+}
+
+function fixLinks() {
+  const art = $("#article");
+  art.querySelectorAll("h1, h2, h3, h4").forEach((h) => { if (!h.id) h.id = slug(h.textContent); });
+  art.querySelectorAll("img[src]").forEach((img) => {
+    const src = img.getAttribute("src");
+    if (!/^[a-z]+:/i.test(src)) img.src = `/manual-files/${resolve(src).path}`;
+  });
+  art.querySelectorAll("source[srcset]").forEach((s) => s.remove());  // <picture> dark variants: keep the <img>
+  art.querySelectorAll("a[href]").forEach((a) => {
+    const href = a.getAttribute("href");
+    if (/^[a-z]+:/i.test(href)) { a.target = "_blank"; a.rel = "noopener"; return; }
+    if (href.startsWith("#")) return;
+    const { path, hash } = resolve(href);
+    if (path.toLowerCase().endsWith(".md")) {
+      a.href = `/manual?page=${encodeURIComponent(path)}${hash}`;
+      a.dataset.path = path; a.dataset.hash = hash;
+    } else {  // a source file or folder of the repository: named, not opened
+      const span = document.createElement("span");
+      span.className = "nolink"; span.title = `${path} in the repository`;
+      span.innerHTML = a.innerHTML;
+      a.replaceWith(span);
+    }
+  });
+}
+
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-path]");
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  show(a.dataset.path, a.dataset.hash || "");
+});
+window.addEventListener("popstate", () => {
+  const p = new URLSearchParams(location.search);
+  show(p.get("page") || "docs/index.md", location.hash, false);
+});
+
+show(current, location.hash, false);
+</script>
+</body>
+</html>

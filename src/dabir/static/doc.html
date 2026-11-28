@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dabir overview</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { flex: 1; overflow: auto; padding: 24px 16px 48px; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 12px 0 8px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px 12px; }
+  .stat b { display: block; font: 600 22px/1.2 var(--od-font-display); }
+  .stat span { color: var(--muted); font-size: 12.5px; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; margin-top: 12px; }
+  .panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px 16px; min-width: 0; }
+  .panel h3 { margin-top: 0; }
+  .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--bg); margin: 6px 0 8px; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .note { font-size: 12.5px; }
+  .sample { font-size: 15px; line-height: 1.7; background: var(--bg); border-radius: 8px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+  #pages td { font-variant-numeric: tabular-nums; }
+  #pages .meter { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--bg); vertical-align: middle; overflow: hidden; margin-left: 6px; }
+  #pages .meter span { display: block; height: 100%; background: var(--bad); }
+  .tablewrap { overflow: auto; max-height: 480px; border: 1px solid var(--line); border-radius: 8px; }
+</style>
+</head>
+<body>
+<header><span id="nav"></span><span class="grow"></span><span id="status" class="muted"></span></header>
+<main><div class="wrap" id="out"><div class="empty">Reading every page…</div></div></main>
+<script type="module">
+import { $, esc, api, status, header, currentDoc, pageUrl, fontUrl, fontStatus, verdict, verdictLabel, colorOf } from "/static/common.js";
+
+const fmt = (n) => (n ?? 0).toLocaleString();
+const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(a && a < b / 1000 ? 2 : 1)}%` : "—");
+
+// A stacked bar with a legend: every colour comes with its word and its count (docs/design/style.md).
+function bar(counts, kind, label = (k) => k) {
+  const entries = Object.entries(counts || {});
+  const total = entries.reduce((s, [, n]) => s + n, 0);
+  if (!total) return '<p class="note muted">Nothing to count.</p>';
+  return `<div class="bar" role="img" aria-label="${esc(entries.map(([k, n]) => `${label(k)} ${n}`).join(", "))}">
+      ${entries.map(([k, n]) => `<span style="width:${(100 * n) / total}%;background:${colorOf(kind, k)}" title="${esc(label(k))}: ${fmt(n)}"></span>`).join("")}</div>
+    <div class="legend">${entries.map(([k, n]) => `<span><i style="background:${colorOf(kind, k)}"></i>${esc(label(k))} <b>${fmt(n)}</b> <span class="muted">${pct(n, total)}</span></span>`).join("")}</div>`;
+}
+
+async function start() {
+  const doc = await currentDoc();
+  if (!doc) return;
+  doc.name = decodeURIComponent(doc.name);
+  document.title = `${doc.name} · Dabir overview`;
+  header(doc, "doc");
+  status("Reading every page…");
+  const t0 = performance.now();
+  let d;
+  try { d = await api(`/api/docs/${doc.id}/overview`); }
+  catch (e) { $("#out").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return status(e.message, true); }
+  status(`${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  render(doc, d);
+}
+
+function render(doc, d) {
+  const g = d.glyphs, t = d.text, f = d.fonts;
+  const sure = (d.chars.shape || 0) + (d.chars.manual || 0);
+  const readable = g.shown - (d.chars.blank || 0);
+  $("#out").innerHTML = `
+    <h2>${esc(doc.name)}</h2>
+    <p class="note muted">${d.pages.length} page${d.pages.length === 1 ? "" : "s"} · ${(d.size / 1024 / 1024).toFixed(1)} MB
+      ${d.repaired ? ' · <span style="color:var(--warn)">repaired with qpdf before reading</span>' : ""}
+      ${d.bank ? "" : ' · <span class="err">no bank loaded: fonts are not identified, so there are no characters or text</span>'}</p>
+    <div class="stats">
+      <div class="stat"><b>${fmt(d.pages.length)}</b><span>pages</span></div>
+      <div class="stat"><b>${fmt(f.total)}</b><span>fonts</span></div>
+      <div class="stat"><b>${fmt(g.shown)}</b><span>glyphs shown</span></div>
+      ${d.bank ? `<div class="stat"><b>${pct(sure, readable)}</b><span>characters decided by shape or by hand</span></div>` : ""}
+      ${t ? `<div class="stat"><b>${fmt(t.words)}</b><span>words</span></div>
+             <div class="stat"><b>${fmt(t.lines)}</b><span>lines · ${fmt(t.blocks)} blocks</span></div>` : ""}
+    </div>
+    <div class="panels">
+      ${d.bank ? `
+      <div class="panel"><h3>Fonts</h3>
+        <p class="note">Which bank font drew each font of the PDF.</p>${bar(f.status, "font")}
+        <p class="note" style="margin-top:12px">Font triage: can each font's own ToUnicode map be trusted?</p>${bar(f.verdict, "verdict", verdictLabel)}
+        ${attention(doc, f.attention)}
+        <p class="note"><a href="${fontUrl(doc.id)}">All fonts →</a></p></div>
+      <div class="panel"><h3>Characters</h3>
+        <p class="note">How each glyph shown on the pages got its character.</p>${bar(d.chars, "char")}
+        ${Object.keys(d.tounicode).length ? `<p class="note" style="margin-top:12px">The PDF's ToUnicode text against the glyph's shape:</p>${bar(d.tounicode, "check")}` : ""}
+        <p class="note muted" style="margin-top:10px"><a href="/manual?page=docs%2Fconcepts%2Fstatuses.md">What the statuses mean</a></p></div>`
+      : `<div class="panel"><h3>Fonts</h3><p class="note">${fmt(f.total)} fonts. ${Object.entries(f.kinds).map(([k, n]) => `${esc(k || "not embedded")} ${n}`).join(", ")}</p>
+        <p class="note muted">Build the bank to identify them (<a href="/manual?page=docs%2Fguides%2Fbank.md">how</a>).</p></div>`}
+      <div class="panel"><h3>The file</h3><dl>
+        <dt>glyphs drawn</dt><dd>${fmt(g.total)}</dd>
+        <dt>hidden</dt><dd>${fmt(g.hidden)} <span class="muted">(invisible text, outside the page)</span></dd>
+        <dt>duplicates</dt><dd>${fmt(g.duplicates)} <span class="muted">(drawn twice: fake bold)</span></dd>
+        <dt>no outline key</dt><dd>${fmt(Object.entries(g.outline).filter(([k]) => k !== "ink" && k !== "blank").reduce((s, [, n]) => s + n, 0))}</dd>
+        <dt>drawn rules</dt><dd>${fmt(d.rules)} <span class="muted">(table borders, underlines)</span></dd>
+        ${t ? `<dt>half spaces</dt><dd>${fmt(t.zwnj)}</dd><dt>right to left</dt><dd>${fmt(t.rtl_lines)} of ${fmt(t.lines)} lines</dd>` : ""}
+        ${d.warnings.length ? `<dt>warnings</dt><dd>${d.warnings.slice(0, 5).map(esc).join("<br>")}${d.warnings.length > 5 ? " …" : ""}</dd>` : ""}
+      </dl></div>
+      ${t && t.first_lines.length ? `<div class="panel"><h3>First lines</h3><div class="sample" dir="auto">${t.first_lines.map((l) => `<bdi>${esc(l)}</bdi>`).join("\n")}</div>
+        <p class="note"><a href="${pageUrl(doc.id, d.pages[0].page)}">Open the first page →</a></p></div>` : ""}
+    </div>
+    <h3 style="margin-top:24px">Pages</h3>
+    <div class="tablewrap"><table id="pages"><thead><tr><th class="n">page</th><th class="n">glyphs</th><th class="n">fonts</th>
+      ${t ? '<th class="n">lines</th><th class="n">words</th><th class="n">blocks</th>' : ""}
+      ${d.bank ? '<th class="n">unsure</th><th class="n">unverified</th><th class="n">ToUnicode wrong</th>' : ""}<th>size</th></tr></thead><tbody>
+    ${d.pages.map((p) => `<tr class="click" data-page="${p.page}"><td class="n"><a href="${pageUrl(doc.id, p.page)}">${p.page + 1}</a></td>
+      <td class="n">${fmt(p.shown)}</td><td class="n">${fmt(p.fonts)}</td>
+      ${t ? `<td class="n">${fmt(p.lines)}</td><td class="n">${fmt(p.words)}</td><td class="n">${fmt(p.blocks)}</td>` : ""}
+      ${d.bank ? `<td class="n">${fmt(p.unsure)}<span class="meter" title="${pct(p.unsure, p.shown)} of the glyphs shown"><span style="width:${p.shown ? Math.min(100, (100 * p.unsure) / p.shown) : 0}%"></span></span></td>
+        <td class="n"${p.unverified ? ' style="color:var(--bad)"' : ""}>${fmt(p.unverified)}</td><td class="n">${fmt(p.tounicode_wrong)}</td>` : ""}
+      <td class="muted">${Math.round(p.width)} × ${Math.round(p.height)}${p.rotate ? ` · ${p.rotate}°` : ""}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  $("#pages").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-page]"); if (tr && !e.target.closest("a")) location.href = pageUrl(doc.id, +tr.dataset.page); });
+}
+
+// The fonts to look at first: broken or suspect maps, and unidentified fonts, most used first.
+function attention(doc, rows) {
+  if (!rows?.length) return '<p class="note" style="color:var(--good);margin-top:10px">No font needs attention: every font is identified and no map was found broken.</p>';
+  return `<p class="note" style="margin-top:12px">To look at first:</p><table><tbody>
+    ${rows.map((r) => `<tr><td style="white-space:normal"><a href="${fontUrl(doc.id, r.font)}">${esc(r.base_font) || "(no name)"}</a><br>
+      ${fontStatus(r.status)} ${verdict(r.verdict)}${r.wrong ? ` <span class="err note">${r.wrong} of ${r.checked} entries wrong</span>` : ""}</td>
+      <td class="n">${fmt(r.uses)} <span class="muted">glyphs</span></td></tr>`).join("")}</tbody></table>`;
+}
+
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,73 @@
+/* Shared by every page of the Dabir viewer. */
+/* Colours: the viewer's own names, each taken from the Open Data for Iran palette (tokens.css, loaded
+   first). docs/style.md says which colour means what. The --od-* roles are light-dark() pairs, so
+   these follow the color-scheme of the element they are used on. */
+:root {
+  --bg: var(--od-surface); --panel: var(--od-bg); --ink: var(--od-fg); --muted: var(--od-fg-muted);
+  --line: var(--od-rule);
+  --accent: var(--od-link);            /* links, the open tab, hover: turquoise that is readable as text */
+  --sel: var(--od-accent);             /* the one thing selected: the logo's turquoise */
+  /* what Dabir read: sure, proposed, not verified */
+  --ok: var(--od-link); --good: var(--od-ok); --warn: var(--od-warn); --bad: var(--od-bad);
+  /* glyph boxes that are not plain reads */
+  --dup: var(--od-ord-4); --nokey: var(--od-bad);
+  --hidden: light-dark(var(--od-slate-700), var(--od-slate-300));
+  --blank: light-dark(var(--od-slate-400), var(--od-slate-600));
+  /* Dabir's own, not in the palette: drawn rules on the page, which need a hue nothing else uses */
+  --rule: light-dark(#7A4FD6, #B79CFF);
+  --cell: light-dark(#2C7FB8, #7FB8E0);  /* table cells on the page */
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, "Segoe UI", var(--od-font-persian);
+       display: flex; flex-direction: column; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* top bar: brand, document, page links, then page-specific controls */
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 8px 16px;
+         border-bottom: 1px solid var(--line); background: var(--panel); }
+header .brand { display: inline-flex; align-items: center; gap: 7px; font: 600 17px/1 var(--od-font-display);
+                 letter-spacing: -.01em; color: var(--ink); margin-right: 4px; }
+header .brand:hover { text-decoration: none; }
+header .brand img { width: 22px; height: 22px; }
+header .grow { flex: 1; }
+nav.pages { display: flex; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+nav.pages a { padding: 3px 12px; border-radius: 6px; color: var(--muted); }
+nav.pages a:hover { text-decoration: none; color: var(--ink); }
+nav.pages a.on { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.docname { color: var(--muted); max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+button, select, input[type=number], input[type=search] {
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; }
+button:disabled { opacity: .4; }
+.primary, label.file { background: var(--od-accent); color: var(--od-on-accent); font-weight: 600; border: 0; border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+label.file input { display: none; }
+
+.muted { color: var(--muted); }
+.err { color: var(--bad); }
+#status { min-height: 1.4em; }
+
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 0 16px; }
+dt { color: var(--muted); }
+dd { margin: 0; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+h2 { font: 600 18px/1.3 var(--od-font-display), var(--od-font-persian); margin: 0 0 4px; }
+:focus-visible { outline: 2px solid var(--od-accent); outline-offset: 1px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 500; z-index: 1; }
+td.t { font-family: inherit; font-size: 15px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr.click { cursor: pointer; }
+tbody tr.click:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+tbody tr.sel { background: color-mix(in srgb, var(--sel) 18%, transparent); }
+
+.flag { display: inline-block; font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid; margin-right: 4px; white-space: nowrap; }
+.pill { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+        background: color-mix(in srgb, currentColor 12%, transparent); }
+.empty { padding: 48px 16px; text-align: center; color: var(--muted); }

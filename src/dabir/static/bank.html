@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dabir bank</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { flex: 1; display: grid; grid-template-columns: 340px minmax(0, 1fr) 320px; min-height: 0; }
+  main > section { overflow: auto; min-height: 0; }
+  #list { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; }
+  #list .search { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  #list .search input { flex: 1; }
+  #list .rows { overflow: auto; flex: 1; }
+  #list td.name { white-space: normal; overflow-wrap: anywhere; }
+  #font { padding: 16px; }
+  #glyph { border-left: 1px solid var(--line); background: var(--panel); padding: 16px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 0 24px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 20px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 10px 12px; }
+  .stat b { display: block; font: 600 22px/1.2 var(--od-font-display); }
+  .stat span { color: var(--muted); font-size: 12.5px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px 4px 3px; cursor: pointer;
+          display: flex; flex-direction: column; align-items: stretch; text-align: center; }
+  .card:hover { border-color: var(--accent); }
+  .card.sel { border-color: var(--sel); box-shadow: 0 0 0 2px var(--sel); }
+  .card svg { width: 100%; height: 64px; }
+  .card .ch { font-size: 20px; line-height: 1.3; min-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  svg path.ink { fill: var(--ink); }
+  svg line.base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  svg line.adv { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; opacity: .6; }
+  .shape { width: 100%; height: 200px; background: var(--bg); border-radius: 8px; }
+  .bigch { font-size: 44px; line-height: 1.2; }
+  .note { font-size: 12.5px; }
+  .sources td { white-space: normal; vertical-align: top; }
+  @media (max-width: 1200px) {
+    main { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+    #glyph { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 760px) {
+    main { display: block; overflow: auto; }
+    main > section { overflow: visible; }
+    #list { max-height: 40vh; border-right: 0; }
+  }
+</style>
+</head>
+<body>
+<header><span id="nav"></span><span class="grow"></span><span id="status" class="muted"></span></header>
+<main>
+  <section id="list"><div class="empty">Loading the bank…</div></section>
+  <section id="font"></section>
+  <section id="glyph"></section>
+</main>
+<script type="module">
+import { $, esc, num, readable, cps, status, api, params, header, originChars, originForms } from "/static/common.js";
+
+header(null, "bank");
+const state = { info: null, fonts: [], font: null, data: null, gid: null };
+const setUrl = () => history.replaceState(null, "", `/bank${state.font ? `?font=${state.font}` : ""}${state.font && state.gid != null ? `&gid=${state.gid}` : ""}`);
+
+async function start() {
+  try {
+    [state.info, state.fonts] = await Promise.all([api("/api/bank"), api("/api/bank/fonts")]);
+  } catch (e) { $("#list").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+  if (!state.info.bank) {
+    $("#list").innerHTML = "";
+    $("#font").innerHTML = `<div class="empty">No bank loaded.<br><br>Build one with <code>uv run dabir bank build</code>,
+      then start the viewer again (<a href="/manual?page=docs/guides/bank.md">how</a>).</div>`;
+    return;
+  }
+  $("#list").innerHTML = `<div class="search"><input id="q" type="search" placeholder="Family, style, file, font id…"><span id="count" class="muted"></span></div>
+    <div class="rows" id="rows"></div>`;
+  $("#q").addEventListener("input", renderList);
+  $("#rows").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-id]"); if (tr) showFont(tr.dataset.id); });
+  renderList();
+  if (params.get("font")) showFont(params.get("font"), params.get("gid") ? +params.get("gid") : null);
+  else renderOverview();
+}
+
+function renderList() {
+  const q = $("#q").value.trim().toLowerCase();
+  const fs = state.fonts.filter((f) => !q || [f.family, f.style, f.file, f.font_id, `${f.family} ${f.style}`].some((v) => String(v || "").toLowerCase().includes(q)));
+  $("#count").textContent = `${fs.length} of ${state.fonts.length}`;
+  $("#rows").innerHTML = `<table><thead><tr><th>font</th><th class="n">glyphs</th></tr></thead><tbody>
+    ${fs.map((f) => `<tr class="click${f.font_id === state.font ? " sel" : ""}" data-id="${esc(f.font_id)}">
+      <td class="name">${esc(f.family) || "(no name)"} <span class="muted">${esc(f.style)}</span><br>
+        <span class="muted">${esc(f.source)} · ${esc(f.version || "no version")}</span></td>
+      <td class="n">${f.glyphs}</td></tr>`).join("")}</tbody></table>`;
+}
+
+// --- the bank as a whole ---------------------------------------------------------------------
+function renderOverview() {
+  const i = state.info;
+  $("#font").innerHTML = `
+    <h2>The font bank</h2>
+    <p class="note">Reference fonts described glyph by glyph: each glyph's outline key, its width and every character it can stand for.
+      Dabir names the fonts in a PDF by matching their glyph shapes against these. No outlines or font files are in the tables;
+      the font files stay on this machine. <a href="/manual?page=docs/concepts/identification.md">How identification works</a> ·
+      <a href="/manual?page=docs/guides/bank.md">Add fonts</a></p>
+    <div class="stats">
+      <div class="stat"><b>${i.fonts}</b><span>fonts</span></div>
+      <div class="stat"><b>${i.families}</b><span>families</span></div>
+      <div class="stat"><b>${i.glyphs.toLocaleString()}</b><span>glyphs</span></div>
+      <div class="stat"><b>${i.keys.toLocaleString()}</b><span>distinct shapes</span></div>
+    </div>
+    <h3>Sources</h3>
+    <table class="sources"><thead><tr><th>source</th><th class="n">fonts</th><th>in bank</th><th>retrieved</th><th>files here</th></tr></thead><tbody>
+    ${i.sources.map((s) => `<tr><td><b>${esc(s.source)}</b>${s.page ? ` · <a href="${esc(s.page)}" target="_blank" rel="noopener">page</a>` : ""}
+        <div class="note muted">${esc(s.notes)}</div></td>
+      <td class="n">${s.fonts}</td><td>${esc(s.in_bank)}</td><td>${esc(s.retrieved)}</td>
+      <td>${s.files_here ? "yes" : '<span class="muted">no</span>'}</td></tr>`).join("")}</tbody></table>
+    <p class="note muted">Pick a font on the left to see its glyphs.</p>`;
+  $("#glyph").innerHTML = `<p class="muted">Each glyph shows the characters the font maps to it, read from its cmap and,
+    walked backwards, its GSUB substitutions (letter forms, ligatures).</p>`;
+}
+
+// --- one font --------------------------------------------------------------------------------
+async function showFont(fid, gid = null) {
+  state.font = fid; state.gid = gid; setUrl();
+  document.querySelectorAll("#rows tr.sel").forEach((el) => el.classList.remove("sel"));
+  const row = document.querySelector(`#rows tr[data-id="${CSS.escape(fid)}"]`);
+  row?.classList.add("sel"); row?.scrollIntoView({ block: "nearest" });
+  $("#font").innerHTML = '<div class="empty">Loading glyphs…</div>';
+  try { state.data = await api(`/api/bank/fonts/${encodeURIComponent(fid)}`); }
+  catch (e) { $("#font").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+  if (state.font !== fid) return;
+  renderFont(); renderGlyph();
+  document.querySelector(".card.sel")?.scrollIntoView({ block: "center" });
+}
+
+function renderFont() {
+  const f = state.data.font;
+  $("#font").innerHTML = `
+    <p class="note"><a href="/bank">← The bank</a></p>
+    <h2>${esc(f.family) || "(no name)"} <span class="muted" style="font-weight:400">${esc(f.style)}</span></h2>
+    <div class="facts">
+      <div><dl>
+        <dt>font id</dt><dd>${esc(f.font_id)}</dd>
+        <dt>version</dt><dd>${esc(f.version) || "—"}</dd>
+        <dt>vendor</dt><dd>${esc(f.vendor) || "—"}</dd>
+        <dt>created</dt><dd>${esc(f.created) || "—"}</dd>
+        <dt>outlines</dt><dd>${esc(f.outlines)} · ${f.glyphs} glyphs · ${f.units_per_em} upem</dd>
+      </dl></div>
+      <div><dl>
+        <dt>source</dt><dd>${esc(f.source)}</dd>
+        <dt>file</dt><dd>${esc(f.file)}</dd>
+        <dt>space</dt><dd>${f.space_advance ?? "—"} <span class="muted">/1000 em</span></dd>
+        <dt>GSUB</dt><dd>${(f.gsub_features || []).map(esc).join(" ") || "—"}</dd>
+        <dt>cmap</dt><dd>${(f.cmap_subtables || []).map(esc).join(" ") || "—"}</dd>
+      </dl></div>
+    </div>
+    ${state.data.file ? "" : '<p class="note muted">The font file is not on this machine, so the glyphs are listed without their shapes.</p>'}
+    <div class="toolbar">
+      <select id="show"><option value="all">All glyphs</option><option value="mapped">Only with characters</option><option value="none">Only without</option></select>
+      <input id="gq" type="search" placeholder="Character, gid, name…" style="flex:1;min-width:160px">
+      <span id="gcount" class="muted"></span>
+    </div>
+    <div id="grid" class="grid"></div>`;
+  $("#show").addEventListener("change", renderGrid);
+  $("#gq").addEventListener("input", renderGrid);
+  $("#grid").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) selectGlyph(+c.dataset.gid); });
+  renderGrid();
+}
+
+function extent() {
+  const upem = state.data.font.units_per_em || 1000;
+  let lo = -upem * 0.3, hi = upem * 0.8;
+  for (const g of state.data.glyphs) if (g.bounds) { lo = Math.min(lo, g.bounds[1]); hi = Math.max(hi, g.bounds[3]); }
+  return [lo, hi];
+}
+function shape(g, cls = "") {
+  const upem = state.data.font.units_per_em || 1000, [lo, hi] = state.ext;
+  const adv = (g.advance ?? 0) * upem / 1000, b = g.bounds || [0, 0, adv, 0];
+  const x0 = Math.min(0, b[0]), x1 = Math.max(adv, b[2], x0 + upem * 0.2);
+  const pad = upem * 0.06, w = x1 - x0 + 2 * pad, h = hi - lo + 2 * pad;
+  return `<svg class="${cls}" viewBox="${x0 - pad} ${-hi - pad} ${w} ${h}" preserveAspectRatio="xMidYMid meet">
+    <line class="base" x1="${x0 - pad}" x2="${x1 + pad}" y1="0" y2="0"/>
+    <line class="adv" x1="0" x2="0" y1="${-hi}" y2="${-lo}"/><line class="adv" x1="${adv}" x2="${adv}" y1="${-hi}" y2="${-lo}"/>
+    ${g.path ? `<path class="ink" transform="scale(1,-1)" d="${g.path}"/>` : ""}</svg>`;
+}
+
+function renderGrid() {
+  state.ext = extent();
+  const q = $("#gq").value.trim().toLowerCase(), show = $("#show").value;
+  const gs = state.data.glyphs.filter((g) => {
+    const chars = originChars(g.origins);
+    if (show === "mapped" && !chars.length) return false;
+    if (show === "none" && chars.length) return false;
+    return !q || [g.gid, g.name, g.key, ...chars].some((v) => String(v ?? "").toLowerCase().includes(q));
+  });
+  $("#gcount").textContent = `${gs.length} of ${state.data.glyphs.length}`;
+  $("#grid").innerHTML = gs.map((g) => {
+    const chars = originChars(g.origins);
+    return `<div class="card${g.gid === state.gid ? " sel" : ""}" data-gid="${g.gid}" title="${esc(g.name)}">
+      ${state.data.file ? shape(g) : ""}
+      <div class="ch"><bdi>${chars.length ? chars.slice(0, 3).map(readable).join(" ") : '<span class="muted" style="font-size:12px">—</span>'}</bdi></div>
+      <div class="meta">${g.gid} · ${esc(g.name)}</div></div>`;
+  }).join("") || '<div class="empty">No glyph matches.</div>';
+}
+
+// --- one glyph -------------------------------------------------------------------------------
+function selectGlyph(gid) {
+  state.gid = gid; setUrl();
+  document.querySelectorAll(".card.sel").forEach((el) => el.classList.remove("sel"));
+  document.querySelector(`.card[data-gid="${gid}"]`)?.classList.add("sel");
+  renderGlyph();
+}
+
+async function renderGlyph() {
+  const el = $("#glyph");
+  const g = state.data?.glyphs.find((x) => x.gid === state.gid);
+  if (!g) {
+    el.innerHTML = `<p class="muted">Click a glyph to see the characters it stands for and the other bank fonts that draw the same shape.</p>
+      <p class="note muted">The grey line is the baseline, the dashed lines the start and end of the glyph's advance.</p>`;
+    return;
+  }
+  state.ext = state.ext || extent();
+  const chars = originChars(g.origins), forms = originForms(g.origins);
+  el.innerHTML = `
+    ${state.data.file ? shape(g, "shape") : ""}
+    <div class="bigch"><bdi>${chars.length ? chars.map(readable).join(" ") : '<span class="muted" style="font-size:16px">no character</span>'}</bdi></div>
+    <h3>What the font says</h3><dl>
+      <dt>glyph id</dt><dd>${g.gid} · ${esc(g.name)}</dd>
+      <dt>characters</dt><dd>${chars.map((c) => `<bdi>${readable(c)}</bdi> <span class="muted">${cps(c)}</span>`).join("<br>") || "—"}</dd>
+      <dt>forms</dt><dd>${forms.map(esc).join(", ") || "—"}</dd>
+      <dt>reached by</dt><dd>${[...new Set((g.origins || []).map((o) => o.via))].map(esc).join(", ") || "—"}</dd>
+      <dt>cmap</dt><dd>${(g.cmap || []).map((c) => "U+" + c.toString(16).toUpperCase().padStart(4, "0")).join(" ") || "—"}</dd>
+      <dt>outline key</dt><dd>${g.key ?? '— <span class="muted">(blank)</span>'}</dd>
+      <dt>advance</dt><dd>${g.advance} <span class="muted">/1000 em</span></dd>
+    </dl>
+    <h3>Same shape elsewhere</h3><div id="same" class="note muted">${g.key ? "Looking…" : "A blank glyph has no shape to compare."}</div>`;
+  if (!g.key) return;
+  const hits = await api(`/api/bank/keys/${g.key}`).catch(() => []);
+  if (state.gid !== g.gid) return;
+  const others = hits.filter((h) => h.font_id !== state.font);
+  $("#same").innerHTML = others.length ? `${others.length} other bank glyph${others.length > 1 ? "s" : ""}${hits.length >= 200 ? " (first 200)" : ""}:<br>` +
+    others.slice(0, 40).map((h) => `<a href="/bank?font=${encodeURIComponent(h.font_id)}&gid=${h.gid}">${esc(h.family)} ${esc(h.style)}</a>`).join(", ") +
+    (others.length > 40 ? " …" : "") : "No other bank font draws this exact shape.";
+}
+
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dabir viewer</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { flex: 1; overflow: auto; padding: 32px 16px; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 48px 16px; text-align: center; color: var(--muted); }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  #drop p { margin: 12px 0 0; }
+  .docs { margin-top: 32px; }
+  #samples button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+  .docs td a { margin-right: 12px; }
+  .intro { margin: 0 0 20px; }
+  .intro h1 { font: 600 26px/1.25 var(--od-font-display), var(--od-font-persian); margin: 0 0 6px; }
+  .intro p { margin: 0; color: var(--muted); line-height: 1.55; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 24px; }
+  .cards a { display: block; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px 16px; color: var(--ink); }
+  .cards a:hover { border-color: var(--accent); text-decoration: none; }
+  .cards b { display: block; font: 600 16px/1.3 var(--od-font-display); margin-bottom: 4px; }
+  .cards span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<header><span id="nav"></span><span class="grow"></span><span id="status" class="muted"></span></header>
+<main>
+  <div class="wrap">
+    <div class="intro">
+      <h1>Dabir <span class="muted" style="font-weight:400">دبیر</span></h1>
+      <p>Reads Persian text out of PDFs by the shapes of their glyphs, not the PDF's own text map, and says
+        which part it could not verify. Open a PDF to see every glyph, word and line it reads, and each font with
+        its verdict.</p>
+    </div>
+    <div id="drop">
+      <label class="file">Open PDF<input id="file" type="file" accept="application/pdf,.pdf"></label>
+      <p>or drop a PDF here. It is read by this server on your machine; nothing is sent anywhere else.</p>
+      <p id="samples"></p>
+    </div>
+    <div class="cards">
+      <a href="/bank"><b>The font bank</b><span id="bank-card">The reference fonts Dabir identifies a PDF's fonts against.</span></a>
+      <a href="/manual"><b>Documentation</b><span>Getting started, guides for the command line, Python and the viewer, and how Dabir decides each character.</span></a>
+      <a href="/manual?page=docs%2Fgetting-started.md"><b>Getting started</b><span>Install Dabir, build the bank and read the text of one page.</span></a>
+    </div>
+    <div class="docs" id="docs"></div>
+  </div>
+</main>
+<script type="module">
+import { $, esc, api, status, header, pageUrl, fontUrl, docUrl } from "/static/common.js";
+
+header(null, "home");
+
+async function open(file) {
+  if (!file) return;
+  status(`Uploading ${file.name}…`);
+  try {
+    const doc = await api("/api/docs", { method: "POST", body: file, headers: { "X-Filename": encodeURIComponent(file.name) } });
+    location.href = docUrl(doc.id);
+  } catch (e) { status(e.message, true); }
+}
+
+async function list() {
+  const docs = await api("/api/docs");
+  $("#docs").innerHTML = docs.length ? `<h3>Opened since the server started</h3>
+    <table><thead><tr><th>file</th><th class="n">pages</th><th></th></tr></thead><tbody>
+    ${docs.map((d) => `<tr><td>${esc(decodeURIComponent(d.name))}</td><td class="n">${d.pages}</td>
+      <td><a href="${docUrl(d.id)}">Overview</a><a href="${pageUrl(d.id)}">Pages</a><a href="${fontUrl(d.id)}">Fonts</a></td></tr>`).join("")}
+    </tbody></table>` : "";
+}
+
+$("#file").addEventListener("change", (e) => open(e.target.files[0]));
+const drop = $("#drop");
+document.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+document.addEventListener("dragleave", () => drop.classList.remove("over"));
+document.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); open(e.dataTransfer.files[0]); });
+api("/api/info").then((i) => { if (!i.bank) status("No bank loaded: font identification is off"); });
+api("/api/bank").then((b) => {
+  $("#bank-card").textContent = b.bank
+    ? `${b.fonts} reference fonts in ${b.families} families from ${b.sources.length} sources: ${b.keys.toLocaleString()} distinct glyph shapes.`
+    : "No bank loaded. Build one with `dabir bank build` to identify fonts.";
+}).catch(() => {});
+list();
+// No PDF at hand: the sample documents that ship with Dabir, opened as if uploaded.
+api("/api/samples").then((samples) => {
+  if (!samples.length) return;
+  $("#samples").innerHTML = "No PDF at hand? Open the sample: " + samples.map((s) =>
+    `<button data-file="${esc(s.file)}">${esc(s.title)}</button> <span class="muted">(${s.pages} pages, ${esc(s.source)})</span>`).join(" · ");
+  $("#samples").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-file]");
+    if (!b) return;
+    status("Opening the sample…");
+    try { location.href = docUrl((await api(`/api/samples/${encodeURIComponent(b.dataset.file)}`, { method: "POST" })).id); }
+    catch (err) { status(err.message, true); }
+  });
+}).catch(() => {});
+</script>
+</body>
+</html>

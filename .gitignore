@@ -1,0 +1,24 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv
+
+# Test PDFs: not in git (corpus/corpus.csv will list them with size and hash)
+/corpus/*
+!/corpus/README.md
+!/corpus/corpus.csv
+
+# A bank folder: a maintainer's private font collections, their sources.csv and the tables built from
+# them (docs/guides/bank.md). The fonts that ship with Dabir are plain files in src/dabir/fonts/.
+/bank/
+
+# local Claude Code config
+/.claude/

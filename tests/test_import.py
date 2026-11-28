@@ -1,0 +1,21 @@
+import dabir
+from dabir.cli import main
+
+
+def test_version(capsys):
+    assert dabir.__version__
+    assert main(["--version"]) == 0
+    assert dabir.__version__ in capsys.readouterr().out
+
+
+def test_help_without_command(capsys):
+    assert main([]) == 0
+    assert "Usage: dabir" in capsys.readouterr().out
+    assert main(["bank"]) == 0
+    assert "pack" in capsys.readouterr().out
+
+
+def test_cannot_run_and_usage_error(capsys, tmp_path):
+    assert main(["text", str(tmp_path / "missing.pdf")]) == 1
+    assert "no file" in capsys.readouterr().err
+    assert main(["text"]) == 2

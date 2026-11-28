@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dabir pages</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0; }
+  #stage { overflow: auto; position: relative; padding: 16px; }
+  #pagewrap { position: relative; margin: 0 auto; box-shadow: 0 1px 6px rgba(0,0,0,.2); background: #fff;
+              color-scheme: light; }  /* a PDF page is white in either theme, so its boxes use the light colours */
+  #pagewrap canvas, #pagewrap svg { position: absolute; inset: 0; }
+  svg rect { fill: transparent; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+  svg rect:hover { fill: color-mix(in srgb, currentColor 18%, transparent); }
+  svg rect.sel { stroke: var(--sel) !important; stroke-width: 2.5; fill: color-mix(in srgb, var(--sel) 28%, transparent); }
+  svg rect.noink { stroke-dasharray: 3 2; }
+  svg rect.member { stroke: var(--sel) !important; stroke-width: 1.5; }
+  svg.off rect { display: none; }  /* "boxes" off hides the boxes, not the rules */
+  /* drawn rules (table borders, underlines), under the boxes so these stay clickable */
+  svg line.rule { stroke: var(--rule); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linecap: square; opacity: .75; }
+  svg line.rule:hover { stroke-width: 4; opacity: 1; }
+  .modes { display: flex; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .modes button { border: 0; background: none; padding: 3px 10px; border-radius: 6px; color: var(--muted); }
+  .modes button.on { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+  .modes button:disabled { opacity: .4; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; border-radius: 0; background: none; padding: 8px 12px; border-bottom: 2px solid transparent; }
+  .tabs button.on { border-bottom-color: var(--accent); color: var(--accent); }
+  .tab { display: none; overflow: auto; padding: 12px 16px; flex: 1; min-height: 0; }
+  .tab.on { display: block; }
+  .big { font-size: 40px; line-height: 1.2; font-family: inherit; }
+  .bigline { font-size: 20px; line-height: 1.7; }
+  .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border: 2px solid; margin-right: 4px; vertical-align: -1px; }
+  .font-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .font-card .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px;
+                   box-shadow: 0 0 0 2px #fff; }  /* on white, as on the page, so the dark ones show in the dark theme */
+  /* words as clickable chips, in the Text tab and the line panel */
+  .w { cursor: pointer; border-radius: 4px; padding: 0 1px; }
+  .w:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .w.sel { background: color-mix(in srgb, var(--sel) 28%, transparent); }
+  .w.unsure { text-decoration: underline wavy var(--warn); text-underline-offset: 5px; }
+  .w.bad { text-decoration: underline wavy var(--bad); text-underline-offset: 5px; }
+  .tline { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; border-bottom: 1px solid var(--line); }
+  .tline .no { font-size: 11px; color: var(--muted); min-width: 2.2em; font-family: var(--mono); cursor: pointer; }
+  .tline .no:hover { color: var(--accent); }
+  .tline .tx { flex: 1; font-size: 16px; line-height: 1.8; }
+  .tline.sel { background: color-mix(in srgb, var(--sel) 10%, transparent); }
+  .seg { color: var(--muted); padding: 0 6px; }
+  .gl { display: inline-flex; flex-direction: column; align-items: center; border: 1px solid var(--line); border-radius: 6px;
+        padding: 2px 6px; margin: 0 4px 4px 0; cursor: pointer; min-width: 34px; }
+  .gl:hover { border-color: var(--accent); }
+  .gl b { font-size: 20px; font-weight: 400; line-height: 1.3; }
+  .gl small { font-size: 10px; color: var(--muted); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 45%; }
+                              aside { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <span id="nav"></span>
+  <button id="prev" disabled>&larr;</button>
+  <span><input id="pageno" type="number" min="1" value="1" style="width:4.5em" disabled> <span id="pagecount" class="muted"></span></span>
+  <button id="next" disabled>&rarr;</button>
+  <select id="zoom" title="Zoom (Ctrl + scroll)"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5" selected>150%</option><option value="2">200%</option><option value="2.5">250%</option><option value="3">300%</option><option value="4">400%</option><option value="6">600%</option></select>
+  <span class="modes" id="modes" title="What the boxes on the page show">
+    <button data-mode="glyph" class="on">Glyphs</button><button data-mode="word">Words</button><button data-mode="line">Lines</button><button data-mode="cell">Cells</button>
+  </span>
+  <select id="colorby"><option value="status">Colour by status</option><option value="font">Colour by font</option></select>
+  <label><input id="showboxes" type="checkbox" checked> boxes</label>
+  <label title="Drawn lines Dabir found: table borders, underlines"><input id="showrules" type="checkbox" checked> <span style="color:var(--rule)">rules</span></label>
+  <label><input id="showpdf" type="checkbox" checked> page image</label>
+  <span class="grow"></span>
+  <span id="status" class="muted"></span>
+</header>
+<main>
+  <section id="stage">
+    <div id="pagewrap"><canvas id="canvas"></canvas><svg id="overlay"></svg></div>
+  </section>
+  <aside>
+    <div class="tabs">
+      <button data-tab="detail" class="on">Details</button>
+      <button data-tab="text">Text</button>
+      <button data-tab="fonts">Fonts here</button>
+      <button data-tab="list">All glyphs</button>
+    </div>
+    <div id="tab-detail" class="tab on"></div>
+    <div id="tab-text" class="tab"></div>
+    <div id="tab-fonts" class="tab"></div>
+    <div id="tab-list" class="tab">
+      <input id="filter" type="search" placeholder="Filter: text, font, code, key…" style="width:100%;margin-bottom:8px">
+      <div id="listwrap"></div>
+    </div>
+  </aside>
+</main>
+<script type="module">
+import * as pdfjs from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.min.mjs";
+import { $, esc, css, num, readable, cps, status, api, params, header, currentDoc, fontUrl, charStatus, charColor } from "/static/common.js";
+pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.worker.min.mjs";
+
+// One colour per font, for boxes on the white page (docs/design/style.md). No turquoise: that is the selection.
+// The blue and the pink are Dabir's own; the rest are the palette's slate-700, amber, wine, burnt orange, green
+// and sea-deep.
+const PALETTE = ["#3D5568", "#C98512", "#7F124C", "#2C7FB8", "#B03A06", "#2D5A06", "#C0398F", "#3F7D86"];
+// sel: what is selected, {kind: "glyph" | "word" | "line" | "cell", id}; a word's id is "line.word".
+const state = { doc: null, pdf: null, page: 0, data: null, mode: "glyph", sel: null, renderTask: null, bank: null };
+
+// --- the page's data, indexed --------------------------------------------------------------
+function index(body) {
+  const glyphs = new Map(body.glyphs.map((g) => [g.seq, g]));
+  const words = new Map(), lines = new Map(), placeOf = new Map();
+  const cells = new Map((body.cells ?? []).map((c) => [c.cell, c]));
+  const t = body.text;
+  if (t) {
+    for (const ln of t.lines) lines.set(ln.line, { ...ln, words: [], segs: [] });
+    for (const s of t.segments) lines.get(s.line)?.segs.push(s);
+    for (const w of t.words) {
+      const id = `${w.line}.${w.word}`;
+      const gs = w.seqs.map((s) => glyphs.get(s)).filter(Boolean);
+      const statuses = gs.map((g) => g.char_status);
+      const word = { ...w, id, glyphs: gs, box: unionBox(gs.map(glyphPageBox)),
+                     unsure: statuses.filter((s) => s === "proposed").length, bad: statuses.filter((s) => s === "unverified").length };
+      words.set(id, word);
+      lines.get(w.line)?.words.push(word);
+      for (const s of w.seqs) placeOf.set(s, id);
+    }
+  }
+  return { cells, glyphs, words, lines, placeOf };
+}
+const unionBox = (bs) => bs.length ? [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.max(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3]))] : null;
+
+// A glyph's box in page space: its ink box, or one estimated from its origin and size.
+function glyphPageBox(g) {
+  if (g.ink_x0 != null) return [g.ink_x0, g.ink_y0, g.ink_x1, g.ink_y1];
+  const w = Math.max(g.displacement || 0, g.size * 0.25), h = g.size * 0.7;
+  return [g.origin_x, g.origin_y, g.origin_x + w, g.origin_y + h];
+}
+
+function flags(g) {
+  const f = [];
+  if (!g.visible) f.push(["hidden", "--hidden"]);
+  if (g.duplicate_of != null) f.push([`duplicate of ${g.duplicate_of}`, "--dup"]);
+  if (g.outline === "blank") f.push(["blank glyph", "--muted"]);
+  else if (!g.key) f.push([`no outline key: ${g.outline || "unknown"}`, "--nokey"]);
+  if (g.fill_white) f.push(["white fill", "--hidden"]);
+  if (g.actual_text != null) f.push(["ActualText", "--accent"]);
+  return f;
+}
+function statusColor(g) {
+  if (!g.visible) return css("--hidden");
+  if (g.duplicate_of != null) return css("--dup");
+  if (g.outline === "blank") return css("--blank");
+  if (!g.key) return css("--nokey");
+  return css("--ok");
+}
+function fontColor(fontId) {
+  const i = state.data.fonts.findIndex((f) => f.font === fontId);
+  return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
+}
+const wordColor = (w) => css(w.bad ? "--bad" : w.unsure ? "--warn" : "--ok");
+const lineColor = (ln) => css(!ln.text ? "--blank" : ln.unsure ? "--warn" : "--ok");
+const wordClass = (w) => w.bad ? "bad" : w.unsure ? "unsure" : "";
+
+// --- loading ---------------------------------------------------------------------------------
+async function start() {
+  state.doc = await currentDoc();
+  if (!state.doc) return;
+  state.doc.name = decodeURIComponent(state.doc.name);
+  document.title = `${state.doc.name} · Dabir pages`;
+  header(state.doc, "pages");
+  state.pdf = await pdfjs.getDocument(`/api/docs/${state.doc.id}/pdf`).promise;
+  $("#pagecount").textContent = `of ${state.doc.pages}`;
+  $("#pageno").max = state.doc.pages;
+  for (const id of ["#prev", "#next", "#pageno"]) $(id).disabled = false;
+  const page = Math.min(Math.max(+(params.get("page") || 1) - 1, 0), state.doc.pages - 1);
+  let sel = null;
+  if (params.get("seq") != null) sel = { kind: "glyph", id: +params.get("seq") };
+  else if (params.get("word") != null) sel = { kind: "word", id: params.get("word") };
+  else if (params.get("line") != null) sel = { kind: "line", id: +params.get("line") };
+  else if (params.get("cell") != null) sel = { kind: "cell", id: +params.get("cell") };
+  await showPage(page, sel);
+}
+
+async function showPage(n, sel = null) {
+  if (!state.doc || n < 0 || n >= state.doc.pages) return;
+  state.page = n; state.sel = null;
+  $("#pageno").value = n + 1;
+  $("#prev").disabled = n === 0; $("#next").disabled = n === state.doc.pages - 1;
+  setUrl();
+  status(`Reading page ${n + 1}…`);
+  const t0 = performance.now();
+  let body, page;
+  try {
+    [body, page] = await Promise.all([api(`/api/docs/${state.doc.id}/pages/${n}`), state.pdf.getPage(n + 1)]);
+  } catch (e) { return status(e.message, true); }
+  state.data = body;
+  state.ix = index(body);
+  state.pdfPage = page;
+  for (const b of document.querySelectorAll("#modes button[data-mode=word], #modes button[data-mode=line]")) {
+    b.disabled = !body.text;
+    b.title = body.text ? "" : "Words and lines need the bank (run `dabir bank build`)";
+  }
+  if (!body.text && state.mode !== "glyph") setMode("glyph", false);
+  await render();
+  renderFonts(); renderList(); renderText(); renderDetail();
+  if (sel) select(sel.kind, sel.id, true);
+  const t = body.text;
+  status(`${body.glyphs.length} glyphs` + (t ? `, ${t.words.length} words, ${t.lines.filter((l) => l.text).length} lines` : "") +
+         `, ${body.rules?.length ?? 0} rules, ${body.cells?.length ?? 0} cells` +
+         ` · ${Math.round(performance.now() - t0)} ms` + (body.rotate ? ` · page rotated ${body.rotate}°` : ""));
+}
+
+function setUrl() {
+  const s = state.sel, key = !s ? "" : s.kind === "glyph" ? `&seq=${s.id}` : `&${s.kind}=${s.id}`;
+  history.replaceState(null, "", `/pages?doc=${state.doc.id}&page=${state.page + 1}${key}`);
+}
+
+// --- page + overlay --------------------------------------------------------------------------
+async function render() {
+  const page = state.pdfPage, scale = +$("#zoom").value;
+  const vp = page.getViewport({ scale });
+  const dpr = window.devicePixelRatio || 1;
+  const canvas = $("#canvas"), wrap = $("#pagewrap");
+  wrap.style.width = vp.width + "px"; wrap.style.height = vp.height + "px";
+  canvas.width = Math.floor(vp.width * dpr); canvas.height = Math.floor(vp.height * dpr);
+  canvas.style.width = vp.width + "px"; canvas.style.height = vp.height + "px";
+  canvas.style.visibility = $("#showpdf").checked ? "visible" : "hidden";
+  if (state.renderTask) state.renderTask.cancel();
+  state.vp = vp;
+  drawOverlay();
+  state.renderTask = page.render({ canvasContext: canvas.getContext("2d"), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null });
+  try { await state.renderTask.promise; } catch (e) { if (e?.name !== "RenderingCancelledException") throw e; }
+}
+
+// Coordinates come in playa's "page" space: the page as displayed, /Rotate applied. pdf.js maps
+// raw PDF user space (and applies /Rotate itself), so undo the page's CTM (user -> page space)
+// first. A box's four corners are mapped, since a rotation swaps its sides.
+function toUser(x, y) {
+  const [a, b, c, d, e, f] = state.data.ctm, det = a * d - b * c;
+  return [(d * (x - e) - c * (y - f)) / det, (-b * (x - e) + a * (y - f)) / det];
+}
+function toScreen([x0, y0, x1, y1]) {
+  const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => state.vp.convertToViewportPoint(...toUser(x, y)));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  return [left, top, Math.max(...xs) - left, Math.max(...ys) - top];
+}
+function rect(attrs, box, color, cls, title) {
+  const [x, y, w, h] = toScreen(box);
+  return `<rect ${attrs} x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(w, 1).toFixed(1)}" height="${Math.max(h, 1).toFixed(1)}" stroke="${color}" color="${color}" class="${cls}"><title>${esc(title)}</title></rect>`;
+}
+
+// A rule as a line along its centre, from end to end of its box.
+function ruleLine(r) {
+  const [x, y, w, h] = toScreen([r.x0, r.y0, r.x1, r.y1]);
+  const [x1, y1, x2, y2] = w >= h ? [x, y + h / 2, x + w, y + h / 2] : [x + w / 2, y, x + w / 2, y + h];
+  const len = r.orientation === "h" ? r.x1 - r.x0 : r.y1 - r.y0, thick = r.orientation === "h" ? r.y1 - r.y0 : r.x1 - r.x0;
+  return `<line class="rule" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"><title>${r.orientation === "h" ? "horizontal" : "vertical"} rule · ${num(len, 1)} pt long, ${num(thick, 2)} pt thick · (${num(r.x0, 1)}, ${num(r.y0, 1)}) – (${num(r.x1, 1)}, ${num(r.y1, 1)})</title></line>`;
+}
+
+function drawOverlay() {
+  const svg = $("#overlay"), vp = state.vp, ix = state.ix, s = state.sel;
+  svg.setAttribute("width", vp.width); svg.setAttribute("height", vp.height);
+  svg.classList.toggle("off", !$("#showboxes").checked);
+  $("#colorby").hidden = state.mode !== "glyph";
+  const parts = [];
+  if ($("#showrules").checked) for (const r of state.data.rules ?? []) parts.push(ruleLine(r));
+  if (state.mode === "glyph") {
+    const byFont = $("#colorby").value === "font";
+    // glyphs of the selected word or line stay outlined, so the selection is visible here too
+    const members = new Set(s?.kind === "word" ? ix.words.get(s.id)?.seqs : s?.kind === "line" ? ix.lines.get(s.id)?.words.flatMap((w) => w.seqs) : []);
+    for (const g of state.data.glyphs) {
+      const sel = s?.kind === "glyph" && s.id === g.seq;
+      parts.push(rect(`data-kind="glyph" data-id="${g.seq}"`, glyphPageBox(g), byFont ? fontColor(g.font) : statusColor(g),
+        `${g.ink_x0 == null ? "noink" : ""}${sel ? " sel" : ""}${members.has(g.seq) ? " member" : ""}`, `#${g.seq} ${g.char ?? g.tounicode ?? ""}`));
+    }
+  } else if (state.mode === "word") {
+    for (const w of ix.words.values()) {
+      if (!w.box) continue;
+      parts.push(rect(`data-kind="word" data-id="${w.id}"`, w.box, wordColor(w), s?.kind === "word" && s.id === w.id ? "sel" : "", w.text));
+    }
+  } else if (state.mode === "cell") {
+    for (const c of ix.cells.values()) {
+      parts.push(rect(`data-kind="cell" data-id="${c.cell}"`, [c.x0, c.y0, c.x1, c.y1], c.segments ? "var(--cell)" : "var(--muted)",
+        `${c.segments ? "" : "noink"}${s?.kind === "cell" && s.id === c.cell ? " sel" : ""}`,
+        `cell ${c.cell}: table ${c.table + 1}, row ${c.row + 1}, column ${c.col + 1}${c.text ? " · " + c.text.replace(/\n/g, " ") : ""}`));
+    }
+  } else {
+    for (const ln of ix.lines.values()) {
+      parts.push(rect(`data-kind="line" data-id="${ln.line}"`, [ln.x0, ln.y0, ln.x1, ln.y1], lineColor(ln),
+        `${ln.text ? "" : "noink"}${s?.kind === "line" && s.id === ln.line ? " sel" : ""}`, `line ${ln.line}: ${ln.text.replace(/\t/g, "  ")}`));
+    }
+  }
+  svg.innerHTML = parts.join("");
+}
+
+$("#overlay").addEventListener("click", (e) => {
+  const d = e.target?.dataset;
+  if (d?.kind) select(d.kind, d.kind === "word" ? d.id : +d.id, false);
+});
+
+function setMode(mode, redraw = true) {
+  state.mode = mode;
+  document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  if (redraw && state.data) drawOverlay();
+  if (!state.sel && state.data) renderEmpty();  // the legend follows the mode
+}
+document.querySelectorAll("#modes button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+// Select a glyph, word or line; the boxes switch to that kind so the selection shows on the page.
+function select(kind, id, scroll) {
+  if (kind === "word" && !state.ix.words.has(id)) return;
+  if (kind === "line" && !state.ix.lines.has(id)) return;
+  if (kind === "cell" && !state.ix.cells.has(id)) return;
+  state.sel = { kind, id };
+  setUrl();
+  if (state.mode !== kind) setMode(kind, false);
+  drawOverlay();
+  document.querySelectorAll("tbody tr.sel, .w.sel, .tline.sel").forEach((el) => el.classList.remove("sel"));
+  if (kind === "glyph") document.querySelector(`tbody tr[data-seq="${id}"]`)?.classList.add("sel");
+  if (kind === "word") document.querySelectorAll(`#tab-text .w[data-word="${id}"]`).forEach((el) => el.classList.add("sel"));
+  if (kind === "line") document.querySelector(`#tab-text .tline[data-line="${id}"]`)?.classList.add("sel");
+  const r = document.querySelector("svg rect.sel");
+  if (scroll && r) r.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+  renderDetail();
+  if (!$("#tab-text").classList.contains("on")) showTab("detail");
+}
+
+// --- side panel ------------------------------------------------------------------------------
+function showTab(name) {
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// Links inside the panels: data-goto="glyph:12", "word:3.4", "line:3".
+document.querySelector("aside").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-goto]");
+  if (!a) return;
+  e.preventDefault();
+  const [kind, id] = a.dataset.goto.split(":");
+  select(kind, kind === "word" ? id : +id, true);
+});
+
+function renderDetail() {
+  const s = state.sel;
+  if (!s) return renderEmpty();
+  if (s.kind === "glyph") return renderGlyph(s.id);
+  if (s.kind === "word") return renderWord(state.ix.words.get(s.id));
+  if (s.kind === "cell") return renderCell(state.ix.cells.get(s.id));
+  return renderLine(state.ix.lines.get(s.id));
+}
+
+function renderEmpty() {
+  $("#tab-detail").innerHTML = `<p class="muted">Click a box on the page${state.data?.text ? ", or a word under <b>Text</b>" : ""}. Switch the boxes between glyphs, words, lines and table cells at the top.</p>` + legend();
+}
+
+function legend() {
+  if (state.mode === "word") return `<h3>Word colours</h3><div class="legend">
+    <span><i style="border-color:var(--ok)"></i>every character sure</span>
+    <span><i style="border-color:var(--warn)"></i>a proposed character</span>
+    <span><i style="border-color:var(--bad)"></i>an unverified character</span></div>`;
+  if (state.mode === "cell") return `<h3>Cell colours</h3><div class="legend">
+    <span><i style="border-color:var(--cell)"></i>holds text</span>
+    <span><i style="border-color:var(--muted);border-style:dashed"></i>empty (an answer box, a blank cell)</span></div>
+    <p class="muted" style="font-size:12px">Cells are the rectangles the drawn rules enclose; rules that meet make a table.</p>`;
+  if (state.mode === "line") return `<h3>Line colours</h3><div class="legend">
+    <span><i style="border-color:var(--ok)"></i>every character sure</span>
+    <span><i style="border-color:var(--warn)"></i>some unsure characters</span>
+    <span><i style="border-color:var(--blank);border-style:dashed"></i>no text (blank glyphs only)</span></div>`;
+  return `<h3>Box colours</h3><div class="legend">
+    <span><i style="border-color:var(--ok)"></i>read</span>
+    <span><i style="border-color:var(--blank)"></i>blank glyph (space)</span>
+    <span><i style="border-color:var(--nokey)"></i>no outline key</span>
+    <span><i style="border-color:var(--dup)"></i>duplicate (fake bold)</span>
+    <span><i style="border-color:var(--hidden)"></i>hidden</span>
+    <span><i style="border-color:var(--muted);border-style:dashed"></i>no ink box: estimated</span></div>`;
+}
+
+const goto = (kind, id, label) => `<a href="#" data-goto="${kind}:${id}">${label}</a>`;
+// A glyph as a small chip: its character, colored by how it was decided.
+const glyphChip = (g) => `<span class="gl" data-goto="glyph:${g.seq}" title="#${g.seq} · ${esc(g.char_status || "")}"><b style="color:${charColor(g.char_status)}"><bdi>${readable(g.char)}</bdi></b><small>${g.seq}</small></span>`;
+
+function renderWord(w) {
+  const ln = state.ix.lines.get(w.line);
+  const others = ln.words.map((x) => `<span class="w ${wordClass(x)}${x.id === w.id ? " sel" : ""}" data-goto="word:${x.id}">${esc(x.text)}</span>`).join(" ");
+  $("#tab-detail").innerHTML = `
+    <div class="kind">Word ${w.word + 1} of line ${goto("line", w.line, w.line)}</div>
+    <div class="big" dir="${ln.direction}">${esc(w.text)}</div>
+    <div style="margin:4px 0 12px">${w.bad ? `<span class="flag" style="color:var(--bad)">${w.bad} unverified</span>` : ""}${w.unsure ? `<span class="flag" style="color:var(--warn)">${w.unsure} proposed</span>` : ""}${w.zwnj ? `<span class="flag" style="color:var(--accent)">${w.zwnj} half space${w.zwnj > 1 ? "s" : ""}</span>` : ""}${!w.bad && !w.unsure ? '<span class="muted">every character sure</span>' : ""}</div>
+    <h3>Text</h3><dl>
+      <dt>characters</dt><dd><bdi>${readable(w.text)}</bdi></dd>
+      <dt>code points</dt><dd>${cps(w.text)}</dd>
+      <dt>followed by</dt><dd>${esc(w.after)}</dd>
+      <dt>half spaces</dt><dd>${w.zwnj}${w.narrow ? ` <span class="muted">(${w.narrow} drawn as a visible narrow gap)</span>` : ""}</dd>
+      <dt>segment</dt><dd>${w.segment + 1} of ${ln.segments}</dd>
+    </dl>
+    <h3>Glyphs, in reading order</h3>
+    <div dir="${ln.direction}">${w.glyphs.map(glyphChip).join("")}</div>
+    <h3>In its line</h3>
+    <div class="bigline" dir="${ln.direction}">${others}</div>`;
+}
+
+function renderLine(ln) {
+  const segs = ln.segs.length ? ln.segs : [{ segment: 0, text: ln.text, block: null }];
+  const words = (si) => ln.words.filter((w) => w.segment === si).map((w) => `<span class="w ${wordClass(w)}" data-goto="word:${w.id}">${esc(w.text)}</span>`).join(" ");
+  $("#tab-detail").innerHTML = `
+    <div class="kind">Line ${ln.line} · ${ln.direction === "rtl" ? "right to left" : "left to right"}${ln.angle ? ` · ${ln.angle}°` : ""}</div>
+    ${ln.text ? `<div class="bigline" dir="${ln.direction}" style="margin:6px 0 12px">${segs.map((s) => words(s.segment)).join('<span class="seg">⇥</span>')}</div>`
+              : '<p class="muted">No text: this line has only blank glyphs (spaces).</p>'}
+    <h3>Facts</h3><dl>
+      <dt>glyphs</dt><dd>${ln.glyphs}</dd>
+      <dt>words</dt><dd>${ln.words.length}</dd>
+      <dt>unsure</dt><dd>${ln.unsure} <span class="muted">glyphs proposed or unverified</span></dd>
+      <dt>baseline</dt><dd>${num(ln.baseline)}</dd>
+      <dt>box</dt><dd>${[ln.x0, ln.y0, ln.x1, ln.y1].map((v) => num(v)).join(", ")}</dd>
+    </dl>
+    ${ln.segs.length > 1 || ln.segs.some((s) => s.block != null) ? `<h3>Segments</h3>
+    <table><thead><tr><th>#</th><th>text</th><th class="n">size</th><th class="n">block</th></tr></thead><tbody>
+      ${ln.segs.map((s) => `<tr><td>${s.segment + 1}</td><td class="t" dir="${s.direction}" style="white-space:normal">${esc(s.text)}</td><td class="n">${num(s.size, 1)}</td><td class="n">${s.block ?? "—"}</td></tr>`).join("")}
+    </tbody></table>` : ""}
+    <h3>Text, as written</h3><p class="muted" style="font-size:12px;margin:0 0 4px">Spaces as spaces; half spaces and other invisible characters marked.</p>
+    <div class="bigline" dir="${ln.direction}" style="font-size:16px">${ln.text.split("\t").map((s) => s.split(" ").map(readable).join(" ")).join('<span class="seg">⇥</span>')}</div>`;
+}
+
+function renderCell(c) {
+  const sides = { top: "top", bottom: "bottom", left: "left", right: "right" };
+  const lines = state.ix.lines;
+  const inside = [...lines.values()].flatMap((ln) => ln.segs.filter((s) => s.cell === c.cell).map((s) => ({ ...s, line: ln.line })));
+  $("#tab-detail").innerHTML = `
+    <div class="kind">Cell ${c.cell} · table ${c.table + 1}, row ${c.row + 1}, column ${c.col + 1}</div>
+    ${c.text ? `<div class="bigline" dir="auto" style="margin:6px 0 12px;white-space:pre-line">${esc(c.text)}</div>`
+             : '<p class="muted">Empty: no text inside.</p>'}
+    <h3>Facts</h3><dl>
+      <dt>spans</dt><dd>${c.rows} row${c.rows > 1 ? "s" : ""}, ${c.cols} column${c.cols > 1 ? "s" : ""}</dd>
+      <dt>open sides</dt><dd>${c.open.length ? c.open.map((x) => sides[x]).join(", ") + ` <span class="muted">no rule drawn there: the table's edge</span>` : "none: ruled all round"}</dd>
+      <dt>box</dt><dd>${[c.x0, c.y0, c.x1, c.y1].map((v) => num(v)).join(", ")}</dd>
+      <dt>segments</dt><dd>${c.segments}</dd>
+    </dl>
+    ${inside.length ? `<h3>Lines inside</h3><p>${inside.map((s) => goto("line", s.line, `line ${s.line}`)).join(", ")}</p>` : ""}
+    <p class="muted" style="font-size:12px">${state.data.text ? "Columns are counted in the page's reading direction: from the right on a right-to-left page." : "Columns are counted from the left: without a bank there is no text to tell the page's reading direction."}</p>`;
+}
+
+async function renderGlyph(seq) {
+  const el = $("#tab-detail");
+  const g = state.ix.glyphs.get(seq);
+  if (!g) return renderEmpty();
+  const f = state.data.fonts.find((x) => x.font === g.font) || {};
+  const wid = state.ix.placeOf.get(seq), w = wid ? state.ix.words.get(wid) : null;
+  el.innerHTML = `
+    <div class="kind">Glyph #${g.seq}${w ? ` · in word ${goto("word", w.id, `<bdi>${esc(w.text)}</bdi>`)}, line ${goto("line", w.line, w.line)}` : ""}</div>
+    <div class="big"${g.char_status ? ` style="color:${charColor(g.char_status)}"` : ""}><bdi>${readable(g.char ?? g.tounicode)}</bdi></div>
+    <div style="margin:4px 0 12px">${charStatus(g.char_status)} ${flags(g).map(([t, c]) => `<span class="flag" style="color:var(${c})">${t}</span>`).join("") || (g.char_status ? "" : '<span class="muted">no flags</span>')}</div>
+    ${g.char_status ? `<h3>What Dabir reads</h3><dl>
+      <dt>character</dt><dd><bdi>${readable(g.char)}</bdi> <span class="muted">${cps(g.char)}</span></dd>
+      <dt>decided by</dt><dd>${esc(g.char_status)}${g.rule ? ` · ${esc(g.rule)}` : ""}</dd>
+      ${g.form ? `<dt>form</dt><dd>${esc(g.form)}</dd>` : ""}
+      ${(g.candidates || []).length > 1 ? `<dt>candidates</dt><dd>${g.candidates.map((c) => `<bdi>${readable(c)}</bdi> <span class="muted">${cps(c)}</span>`).join(", ")}</dd>` : ""}
+      ${g.tounicode_check ? `<dt>ToUnicode</dt><dd>${esc(g.tounicode_check)}</dd>` : ""}
+    </dl>` : ""}
+    <h3>What the PDF stores</h3>
+    <dl>
+      <dt>font</dt><dd><a href="${fontUrl(state.doc.id, g.font)}&gid=${g.gid ?? ""}">${g.font} · ${esc(f.base_font)}</a></dd>
+      <dt>code</dt><dd>${g.code} (0x${g.code.toString(16).toUpperCase()})</dd>
+      <dt>glyph id</dt><dd>${g.gid ?? "—"}</dd>
+      <dt>outline key</dt><dd>${g.key ?? `— <span class="muted">(${esc(g.outline || "")})</span>`}</dd>
+      <dt>ToUnicode</dt><dd><bdi>${readable(g.tounicode)}</bdi> <span class="muted">${cps(g.tounicode)}</span></dd>
+      <dt>ActualText</dt><dd>${g.actual_text == null ? "—" : `<bdi>${readable(g.actual_text)}</bdi> <span class="muted">${cps(g.actual_text)}</span>`}</dd>
+      <dt>MCID</dt><dd>${g.mcid ?? "—"}</dd>
+    </dl>
+    <h3>Geometry</h3>
+    <dl>
+      <dt>origin</dt><dd>${num(g.origin_x)}, ${num(g.origin_y)}</dd>
+      <dt>size</dt><dd>${num(g.size)}</dd>
+      <dt>ink box</dt><dd>${g.ink_x0 == null ? (g.outline === "blank" ? "— (blank glyph)" : "— (no outline)") : [g.ink_x0, g.ink_y0, g.ink_x1, g.ink_y1].map((v) => num(v)).join(", ")}</dd>
+      <dt>advance</dt><dd>${g.advance ?? "—"} <span class="muted">/1000 em, from the font</span></dd>
+      <dt>displacement</dt><dd>${num(g.displacement)} <span class="muted">pt, from the PDF widths</span></dd>
+      <dt>matrix</dt><dd>${(g.matrix || []).map((v) => num(v, 3)).join(" ")}</dd>
+      <dt>render mode</dt><dd>${g.render_mode}${g.fill_white ? " · white fill" : ""}</dd>
+    </dl>
+    <h3>Bank glyphs with this outline</h3>
+    <div id="bankhits">${g.key ? '<span class="muted">Looking up…</span>' : (g.outline === "blank" ? '<span class="muted">Blank glyph (space, ZWNJ…): no shape to look up; its advance tells which one.</span>' : '<span class="muted">No outline key, so nothing to look up.</span>')}</div>`;
+  if (!g.key) return;
+  const hits = await api(`/api/bank/keys/${g.key}`);
+  if (state.sel?.kind !== "glyph" || state.sel.id !== g.seq) return;
+  const box = $("#bankhits");
+  if (!hits.length) { box.innerHTML = state.bank ? '<span class="err">Not in the bank.</span>' : '<span class="muted">No bank loaded (run <code>dabir bank build</code>).</span>'; return; }
+  const chars = {};
+  for (const h of hits) {
+    const seen = new Set();  // count each bank glyph once per (chars, form), however many routes lead there
+    for (const o of h.origins) {
+      const k = JSON.stringify([o.chars, o.form || ""]);
+      if (seen.has(k)) continue;
+      seen.add(k); chars[k] = (chars[k] || 0) + 1;
+    }
+  }
+  box.innerHTML = `
+    <p>${Object.entries(chars).sort((a, b) => b[1] - a[1]).map(([k, n]) => {
+      const [c, form] = JSON.parse(k);
+      return `<span class="flag" style="font-size:15px"><bdi>${readable(c)}</bdi> <span class="muted" style="font-size:11px">${cps(c)}${form ? " · " + form : ""} · ${n} glyph${n > 1 ? "s" : ""}</span></span>`;
+    }).join(" ") || '<span class="muted">matched glyphs have no known character</span>'}</p>
+    <table><thead><tr><th>font</th><th>glyph</th><th>adv</th><th>chars</th></tr></thead><tbody>
+    ${hits.slice(0, 50).map((h) => `<tr title="${h.font_id}"><td>${esc(h.family)} ${esc(h.style)}</td><td>${esc(h.name)}</td><td${h.advance === g.advance ? "" : ' class="muted"'}>${h.advance}</td><td class="t">${[...new Set(h.origins.map((o) => o.chars))].map((c) => `<bdi>${readable(c)}</bdi>`).join(" ")}</td></tr>`).join("")}
+    </tbody></table>${hits.length > 50 ? `<p class="muted">and ${hits.length - 50} more</p>` : ""}`;
+}
+
+// The page's text: its lines top to bottom, each word clickable.
+function renderText() {
+  const el = $("#tab-text");
+  if (!state.data.text) {
+    el.innerHTML = '<p class="muted">Words and lines need the bank: run <code>dabir bank build</code>, then restart the server.</p>';
+    return;
+  }
+  const lines = [...state.ix.lines.values()].filter((ln) => ln.text);
+  el.innerHTML = `<p class="muted note" style="font-size:12.5px">${lines.length} lines in reading order of lines, top to bottom; ⇥ marks a gap between segments (table columns). Wavy underline: a proposed (amber) or unverified (red) character.</p>` +
+    lines.map((ln) => {
+      const segs = [...new Set(ln.words.map((w) => w.segment))].sort((a, b) => a - b);
+      const words = segs.map((si) => ln.words.filter((w) => w.segment === si).map((w) => `<span class="w ${wordClass(w)}" data-word="${w.id}" data-goto="word:${w.id}">${esc(w.text)}</span>`).join(" ")).join('<span class="seg">⇥</span>');
+      return `<div class="tline" data-line="${ln.line}"><span class="no" data-goto="line:${ln.line}" title="line ${ln.line}">${ln.line}</span><span class="tx" dir="${ln.direction}">${words}</span></div>`;
+    }).join("");
+}
+
+function renderFonts() {
+  const counts = {};
+  for (const g of state.data.glyphs) counts[g.font] = (counts[g.font] || 0) + 1;
+  $("#tab-fonts").innerHTML = `<p class="muted">Which bank font each one is, and every glyph it draws: <a href="${fontUrl(state.doc.id)}">Fonts page</a>.</p>` +
+    (state.data.fonts.map((f) => `<div class="font-card">
+      <div><span class="sw" style="background:${fontColor(f.font)}"></span><a href="${fontUrl(state.doc.id, f.font)}"><b>${esc(f.base_font) || "(no name)"}</b></a> <span class="muted">obj ${f.font}</span></div>
+      <dl style="margin:6px 0 0">
+        <dt>glyphs here</dt><dd>${counts[f.font] || 0}</dd>
+        <dt>type</dt><dd>${esc(f.subtype)} · ${esc(f.encoding) || "—"}</dd>
+        <dt>ToUnicode</dt><dd>${f.tounicode ? "yes" : "no"}</dd>
+        <dt>program</dt><dd>${esc(f.program) || "not embedded"}${f.program_glyphs ? ` · ${f.program_glyphs} glyphs · ${f.units_per_em} upem` : ""}</dd>
+        ${f.error ? `<dt>error</dt><dd class="err">${esc(f.error)}</dd>` : ""}
+      </dl></div>`).join("") || '<p class="muted">No fonts on this page.</p>');
+}
+
+function renderList() {
+  const q = $("#filter").value.trim().toLowerCase();
+  const fname = Object.fromEntries(state.data.fonts.map((f) => [f.font, f.base_font || ""]));
+  const rows = state.data.glyphs.filter((g) => !q ||
+    [g.char, g.tounicode, g.actual_text, g.key, g.code, g.gid, g.seq, fname[g.font]].some((v) => String(v ?? "").toLowerCase().includes(q)));
+  const shown = rows.slice(0, 3000);
+  const sel = state.sel?.kind === "glyph" ? state.sel.id : null;
+  $("#listwrap").innerHTML = `<table><thead><tr><th>#</th><th>char</th><th>ToUnicode</th><th>font</th><th>code</th><th>flags</th></tr></thead><tbody>
+    ${shown.map((g) => `<tr class="click${g.seq === sel ? " sel" : ""}" data-seq="${g.seq}"><td>${g.seq}</td><td class="t" style="color:${charColor(g.char_status)}"><bdi>${g.char_status ? readable(g.char) : ""}</bdi></td><td class="t"><bdi>${readable(g.tounicode)}</bdi></td><td title="${esc(fname[g.font])}">${g.font}</td><td>${g.code}</td><td>${flags(g).map(([t, c]) => `<span class="flag" style="color:var(${c})">${t.split(" ")[0]}</span>`).join("")}</td></tr>`).join("")}
+    </tbody></table>${rows.length > shown.length ? `<p class="muted">Showing ${shown.length} of ${rows.length}; filter to narrow.</p>` : ""}`;
+}
+$("#listwrap").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-seq]"); if (tr) select("glyph", +tr.dataset.seq, true); });
+$("#filter").addEventListener("input", () => state.data && renderList());
+
+// --- controls --------------------------------------------------------------------------------
+$("#prev").addEventListener("click", () => showPage(state.page - 1));
+$("#next").addEventListener("click", () => showPage(state.page + 1));
+$("#pageno").addEventListener("change", (e) => showPage(+e.target.value - 1));
+$("#zoom").addEventListener("change", () => state.data && render());
+$("#colorby").addEventListener("change", () => state.data && drawOverlay());
+$("#showboxes").addEventListener("change", () => state.data && drawOverlay());
+$("#showrules").addEventListener("change", () => state.data && drawOverlay());
+$("#showpdf").addEventListener("change", () => { $("#canvas").style.visibility = $("#showpdf").checked ? "visible" : "hidden"; });
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select")) return;
+  if (e.key === "ArrowRight" || e.key === "PageDown") showPage(state.page + 1);
+  if (e.key === "ArrowLeft" || e.key === "PageUp") showPage(state.page - 1);
+  if (e.key === "g") setMode("glyph");
+  if (e.key === "w" && state.data?.text) setMode("word");
+  if (e.key === "l" && state.data?.text) setMode("line");
+  if (e.key === "c") setMode("cell");
+});
+
+// Ctrl + scroll (and trackpad pinch, which browsers send as Ctrl + wheel) steps through the zoom
+// levels, keeping the point under the cursor in place.
+const stage = $("#stage");
+let wheelAcc = 0;
+stage.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey || !state.data) return;
+  e.preventDefault();  // stop the browser zooming the whole page
+  wheelAcc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;  // lines -> pixels
+  if (Math.abs(wheelAcc) < 50) return;
+  const dir = wheelAcc < 0 ? 1 : -1;
+  wheelAcc = 0;
+  const sel = $("#zoom"), i = sel.selectedIndex + dir;
+  if (i < 0 || i >= sel.options.length) return;
+  const wrap = $("#pagewrap"), before = wrap.getBoundingClientRect();
+  const k = +sel.options[i].value / +sel.value;
+  const ox = e.clientX - before.left, oy = e.clientY - before.top;
+  sel.selectedIndex = i;
+  render();  // sets the new page size synchronously, then rasterises
+  const after = wrap.getBoundingClientRect();
+  stage.scrollLeft += after.left + ox * k - e.clientX;
+  stage.scrollTop += after.top + oy * k - e.clientY;
+}, { passive: false });
+
+api("/api/info").then((i) => { state.bank = i.bank; });
+start();
+</script>
+</body>
+</html>

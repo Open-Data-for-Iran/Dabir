@@ -1,0 +1,54 @@
+[project]
+name = "dabir"
+version = "0.0.1"
+description = "Read Persian text out of PDFs correctly: font triage, glyph repair, reading order and normalisation, with every guess marked"
+readme = "README.md"
+authors = [
+    { name = "Mohammad Amin Alavian" }
+]
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "fonttools>=4.50",
+    "pikepdf>=9",
+    "playa-pdf>=1.1",
+    "polars>=2.1",
+    "python-bidi>=0.6",
+    "typer>=0.29",
+    "uharfbuzz>=0.40",
+]
+
+[project.scripts]
+dabir = "dabir.cli:main"
+
+[project.optional-dependencies]
+viz = [
+    "starlette>=0.40",
+    "uvicorn>=0.30",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.0",
+    "ruff>=0.17",
+    "starlette>=0.40",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF"]
+# Persian text legitimately contains characters ruff flags as "ambiguous"
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["corpus: needs the PDFs under corpus/ (not in git); skip with -m 'not corpus'"]

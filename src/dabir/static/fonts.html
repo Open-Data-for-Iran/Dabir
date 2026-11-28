@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dabir fonts</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { flex: 1; display: grid; grid-template-columns: 360px minmax(0, 1fr) 360px; min-height: 0; }
+  main > section { overflow: auto; min-height: 0; }
+  #list { border-right: 1px solid var(--line); background: var(--panel); }
+  #list .summary { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px; }
+  #list td { vertical-align: top; }
+  #list td.name { white-space: normal; overflow-wrap: anywhere; }
+  .subset { color: var(--muted); }
+  #font { padding: 16px; }
+  #glyph { border-left: 1px solid var(--line); background: var(--panel); padding: 16px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 0 24px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px 4px 3px; cursor: pointer;
+          display: flex; flex-direction: column; align-items: stretch; text-align: center; }
+  .card:hover { border-color: var(--accent); }
+  .card.sel { border-color: var(--sel); box-shadow: 0 0 0 2px var(--sel); }
+  .card.wrong { border-color: var(--bad); }
+  .card svg { width: 100%; height: 64px; }
+  .card .ch { font-size: 20px; line-height: 1.3; min-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card.undrawn { border-style: dashed; }
+  .card.mapped::after { content: "✎"; position: absolute; top: 2px; right: 5px; font-size: 11px; color: var(--good); }
+  .card { position: relative; }
+  .mapform { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 4px 0 12px; background: var(--bg); }
+  .mapform label { display: block; font-size: 12.5px; color: var(--muted); margin: 6px 0 2px; }
+  .mapform input { width: 100%; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  .mapform input.big { font-size: 26px; text-align: center; }
+  .mapform .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .mapbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; margin: 10px 0 0; }
+  .card .maptext { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  svg path.ink { fill: var(--ink); }
+  svg line.base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  svg line.adv { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; opacity: .6; }
+  .shape { width: 100%; height: 200px; background: var(--bg); border-radius: 8px; }
+  .bigch { font-size: 44px; line-height: 1.2; }
+  .where a { display: inline-block; margin: 0 6px 2px 0; font-family: var(--mono); font-size: 12px; }
+  .note { font-size: 12.5px; }
+  @media (max-width: 1200px) {
+    main { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+    #glyph { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+    #glyph .shape { float: left; width: 180px; height: 150px; margin: 0 16px 8px 0; }
+  }
+  @media (max-width: 760px) {
+    main { display: block; overflow: auto; }
+    main > section { overflow: visible; }
+    #list { max-height: 40vh; overflow: auto; border-right: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span id="nav"></span>
+  <span class="grow"></span>
+  <span id="status" class="muted"></span>
+</header>
+<main>
+  <section id="list"><div class="empty">Reading the whole document…</div></section>
+  <section id="font"></section>
+  <section id="glyph"></section>
+</main>
+<script type="module">
+import { $, esc, num, readable, cps, status, api, params, header, currentDoc, pageUrl, fontStatus, charStatus, charColor, verdict, entryColor } from "/static/common.js";
+
+const state = { doc: null, fonts: [], bank: false, font: null, data: null, gid: null, mapping: null };
+// A glyph a person should look at: no font settles its character.
+const needsChar = (g) => g.key && g.outline === "ink" && !["shape", "manual"].includes(g.char_status);
+
+// The font's ToUnicode map against the bank, for one glyph: wrong if any of its codes is.
+const mapWrong = (g) => (g.map || []).some((m) => m.check === "wrong");
+// What a glyph has wrong, for the "problems" filter and the card outline.
+function problems(g) {
+  const p = [];
+  if (mapWrong(g)) p.push("map wrong");
+  else if (g.tounicode_check === "wrong") p.push("ToUnicode wrong");
+  else if (g.tounicode_check === "differs") p.push("name and ToUnicode differ");
+  if (g.tounicode_check === "missing") p.push("ToUnicode missing");
+  if (g.char_status === "unverified") p.push("unverified");
+  if (g.char_status === "proposed") p.push("proposed");
+  if (g.outline && g.outline !== "ink" && g.outline !== "blank") p.push(`outline ${g.outline}`);
+  return p;
+}
+const shownChar = (g) => g.char ?? (g.candidates?.length === 1 ? g.candidates[0] : null) ?? (g.tounicode || [])[0] ?? "";
+// What the map says for a glyph, in the colour of its check: "و" in wine red when the bank says ﺨ.
+const mapLine = (g) => (g.map || []).map((m) => `<span style="color:${entryColor(m.check)}"><bdi>${readable(m.text) || "∅"}</bdi></span>`).join(" ");
+const splitName = (n) => { const m = /^([A-Z]{6}\+)(.*)$/.exec(n || ""); return m ? [m[1], m[2]] : ["", n || ""]; };
+const setUrl = () => history.replaceState(null, "", `/fonts?doc=${state.doc.id}${state.font != null ? `&font=${state.font}` : ""}${state.gid != null ? `&gid=${state.gid}` : ""}`);
+
+// --- the font list ---------------------------------------------------------------------------
+async function start() {
+  state.doc = await currentDoc();
+  if (!state.doc) return;
+  state.doc.name = decodeURIComponent(state.doc.name);
+  document.title = `${state.doc.name} · Dabir fonts`;
+  header(state.doc, "fonts");
+  status("Reading every page…");
+  const t0 = performance.now();
+  let body;
+  try { body = await api(`/api/docs/${state.doc.id}/fonts`); }
+  catch (e) { $("#list").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return status(e.message, true); }
+  state.fonts = body.fonts; state.bank = body.bank;
+  state.mapping = await api("/api/mapping").catch(() => null);
+  status(`${body.fonts.length} fonts, ${state.doc.pages} pages · ${((performance.now() - t0) / 1000).toFixed(1)} s` +
+         (body.repaired ? " · file repaired with qpdf before reading" : ""));
+  renderList();
+  const want = params.get("font");
+  const first = want != null ? +want : state.fonts[0]?.font;
+  if (first != null) await showFont(first, params.get("gid") !== null && params.get("gid") !== "" ? +params.get("gid") : null);
+}
+
+function renderList() {
+  const counts = {}, verdicts = {};
+  for (const f of state.fonts) counts[f.status || "—"] = (counts[f.status || "—"] || 0) + 1;
+  for (const f of state.fonts) if (f.verdict) verdicts[f.verdict] = (verdicts[f.verdict] || 0) + 1;
+  $("#list").innerHTML = `
+    <div class="summary">${state.bank ? Object.entries(counts).map(([s, n]) => `${fontStatus(s)} <span class="muted">${n}</span>`).join(" ")
+                                       : '<span class="muted">No bank loaded: fonts are not identified.</span>'}</div>
+    ${state.bank ? `<div class="summary">${Object.entries(verdicts).map(([v, n]) => `${verdict(v)} <span class="muted">${n}</span>`).join(" ")}</div>` : ""}
+    <table><thead><tr><th>font</th><th class="n">uses</th><th class="n">glyphs</th></tr></thead><tbody>
+    ${state.fonts.map((f) => {
+      const [sub, name] = splitName(f.base_font);
+      const bank = f.family ? `${esc(f.family)} ${esc(f.style)}${f.layer === "supplied" ? " · supplied" : ""}` : "";
+      return `<tr class="click${f.font === state.font ? " sel" : ""}" data-font="${f.font}">
+        <td class="name"><span class="subset">${esc(sub)}</span>${esc(name) || "(no name)"} <span class="muted">· ${f.font}</span><br>
+          ${fontStatus(f.status)} ${verdict(f.verdict)} <span class="muted">${bank}${f.map_wrong ? ` · <span class="err">${f.map_wrong} of ${f.map_checked} map entries wrong</span>` : ""}</span></td>
+        <td class="n">${f.uses ?? 0}</td><td class="n">${f.distinct ?? 0}</td></tr>`;
+    }).join("")}</tbody></table>`;
+}
+$("#list").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-font]"); if (tr) showFont(+tr.dataset.font); });
+
+// --- one font --------------------------------------------------------------------------------
+async function showFont(font, gid = null) {
+  state.font = font; state.gid = gid;
+  document.querySelectorAll("#list tr.sel").forEach((el) => el.classList.remove("sel"));
+  const row = document.querySelector(`#list tr[data-font="${font}"]`);
+  row?.classList.add("sel"); row?.scrollIntoView({ block: "nearest" });
+  setUrl();
+  $("#font").innerHTML = '<div class="empty">Loading glyphs…</div>';
+  try { state.data = await api(`/api/docs/${state.doc.id}/fonts/${font}`); }
+  catch (e) { $("#font").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+  if (state.font !== font) return;
+  renderFont();
+  renderGlyph();
+  document.querySelector(".card.sel")?.scrollIntoView({ block: "center" });
+}
+
+function renderFont() {
+  const d = state.data, f = d.font, id = d.ident, summary = state.fonts.find((x) => x.font === f.font) || {};
+  const [sub, name] = splitName(f.base_font);
+  const pages = summary.pages || [];
+  const ident = !state.bank ? '<p class="muted">No bank loaded (run <code>dabir bank build</code>).</p>' : !id ? "" : `
+    <dl>
+      <dt>status</dt><dd style="font-family:inherit">${fontStatus(id.status)}${id.weak ? ' <span class="pill" style="color:var(--warn)">weak evidence</span>' : ""}</dd>
+      ${id.bank_font ? `
+      <dt>bank font</dt><dd style="font-family:inherit"><b>${esc(id.family)} ${esc(id.style)}</b> <span class="muted">${esc(id.version || "no version")}</span></dd>
+      <dt>font id</dt><dd>${esc(id.bank_font)}</dd>
+      <dt>from</dt><dd style="font-family:inherit">${id.layer === "supplied" ? "your fonts (supplied with --fonts)" : "the default bank"}</dd>` : ""}
+      <dt>matched</dt><dd>${id.hits ?? 0} / ${id.total ?? 0} glyphs${id.share != null ? ` (${(id.share * 100).toFixed(1)}%)` : ""}</dd>
+      ${id.name_score != null ? `<dt>name likeness</dt><dd>${num(id.name_score)}</dd>` : ""}
+      ${id.group?.length > 1 ? `<dt>same shapes</dt><dd>${id.group.length - 1} other bank fonts: ${id.group.filter((x) => x !== id.bank_font).map(esc).join(", ")}</dd>` : ""}
+      ${id.close?.length ? `<dt>close</dt><dd>${id.close.map(esc).join(", ")}</dd>` : ""}
+    </dl>`;
+  $("#font").innerHTML = `
+    <h2><span class="subset">${esc(sub)}</span>${esc(name) || "(no name)"} <span class="muted" style="font-weight:400">obj ${f.font}</span></h2>
+    <div class="facts">
+      <div><h3>In the PDF</h3><dl>
+        <dt>type</dt><dd>${esc(f.subtype)}</dd>
+        <dt>encoding</dt><dd>${esc(f.encoding) || "—"}</dd>
+        <dt>ToUnicode</dt><dd>${f.tounicode ? "yes" : "no"}</dd>
+        <dt>program</dt><dd>${esc(f.program) || "not embedded"}${f.program_glyphs ? ` · ${f.program_glyphs} glyphs · ${f.units_per_em} upem` : ""}</dd>
+        ${f.program_sha256 ? `<dt>sha256</dt><dd title="${esc(f.program_sha256)}">${esc(f.program_sha256.slice(0, 16))}…</dd>` : ""}
+        <dt>used</dt><dd>${summary.uses ?? 0} times, ${d.glyphs.length} distinct glyphs</dd>
+        <dt>pages</dt><dd>${pages.length} · ${pages.slice(0, 30).map((p) => `<a href="${pageUrl(state.doc.id, p)}">${p + 1}</a>`).join(" ")}${pages.length > 30 ? " …" : ""}</dd>
+        ${f.error ? `<dt>error</dt><dd class="err">${esc(f.error)}</dd>` : ""}
+      </dl></div>
+      <div><h3>Identification</h3>${ident}</div>
+      ${d.report ? `<div><h3>ToUnicode map</h3>${mapFacts(d.report)}</div>` : ""}
+    </div>
+    <div class="toolbar">
+      <select id="show"><option value="all">All glyphs</option><option value="drawn">Only drawn</option><option value="problems">Only problems</option><option value="wrong">Map wrong</option><option value="needs">Needs a character</option><option value="mapped">Mapped by hand</option></select>
+      <select id="sort"><option value="gid">By glyph id</option><option value="uses">By uses</option><option value="char">By character</option></select>
+      <input id="q" type="search" placeholder="Character, code, gid, name…" style="flex:1;min-width:160px">
+      <span id="count" class="muted"></span>
+    </div>
+    <div id="mapbar" class="mapbar"></div>
+    <div id="grid" class="grid" style="margin-top:10px"></div>`;
+  for (const id of ["#show", "#sort"]) $(id).addEventListener("change", renderGrid);
+  $("#q").addEventListener("input", renderGrid);
+  $("#grid").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) selectGlyph(+c.dataset.gid); });
+  $("#font").querySelectorAll("a[data-gid]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); selectGlyph(+a.dataset.gid); document.querySelector(".card.sel")?.scrollIntoView({ block: "center" }); }));
+  renderGrid();
+  renderMapbar();
+}
+
+// Where the glyphs mapped by hand are saved, how many there are, and the file to take away.
+function renderMapbar() {
+  const m = state.mapping, need = state.data.glyphs.filter(needsChar).length;
+  $("#mapbar").innerHTML = !m ? "" : `<span>Mapped by hand: <b>${m.count}</b> glyph${m.count === 1 ? "" : "s"}</span>
+    <span class="muted" title="${esc(m.path || "")}">saved to ${esc((m.path || "").split(/[\\/]/).pop())}</span>
+    <a href="/api/mapping.csv" download="mapping.csv">Download CSV</a>
+    ${need ? `<span class="muted">· ${need} glyph${need === 1 ? "" : "s"} of this font need a character</span>
+      <a href="#" id="start-mapping">Map them</a>` : ""}`;
+  $("#start-mapping")?.addEventListener("click", (e) => {
+    e.preventDefault(); $("#show").value = "needs"; renderGrid();
+    const first = visibleGlyphs()[0]; if (first) { selectGlyph(first.gid); setTimeout(() => $("#mapchar")?.focus(), 0); }
+  });
+}
+
+// Font triage's report on the map: the verdict, how many entries agree with the bank, and the wrong ones.
+function mapFacts(r) {
+  const why = {
+    sound: "Every entry the bank could check names the character the glyph shows.",
+    broken: "Some entries name another character than the glyph shows: the PDF's own text is wrong for them.",
+    suspect: "The font is not in the bank, and its map gives one character to several glyphs.",
+    unchecked: "The font is not in the bank, so the map could not be checked; nothing in it looks wrong.",
+    "no map": "The PDF gives no ToUnicode map for this font.",
+  }[r.verdict] || "";
+  if (!r.tounicode) return `<p>${verdict(r.verdict)}</p><p class="note muted">${why}</p>`;
+  return `<p>${verdict(r.verdict)}</p><p class="note muted">${why}</p><dl>
+    <dt>checked</dt><dd>${r.checked} of ${r.entries} entries</dd>
+    <dt>agree</dt><dd>${r.agrees}${r.variant ? ` <span class="muted">+ ${r.variant} variant forms</span>` : ""}</dd>
+    <dt>wrong</dt><dd${r.wrong ? ' class="err"' : ""}>${r.wrong}</dd>
+    ${r.unchecked ? `<dt>unchecked</dt><dd>${r.unchecked}</dd>` : ""}
+    ${r.duplicates ? `<dt>shared text</dt><dd>${r.duplicates} characters given to several glyphs</dd>` : ""}
+    ${(r.examples || []).length ? `<dt>for example</dt><dd style="font-family:inherit">${r.examples.map((e) =>
+      `<a href="#" data-gid="${e.gid}">glyph ${e.gid}</a>: map says <bdi class="err">${readable(e.tounicode)}</bdi>, the glyph is ${e.expected.split(" ").map((c) => `<bdi>${readable(c)}</bdi>`).join(" or ")}`).join("<br>")}</dd>` : ""}
+  </dl>`;
+}
+
+// One glyph shape as SVG. All glyphs of a font share one vertical extent so their sizes compare.
+function extent() {
+  let lo = 0, hi = state.data.units_per_em * 0.8;
+  for (const g of state.data.glyphs) if (g.bounds) { lo = Math.min(lo, g.bounds[1]); hi = Math.max(hi, g.bounds[3]); }
+  return [lo, hi];
+}
+function shape(g, cls = "") {
+  const upem = state.data.units_per_em, [lo, hi] = state.ext;
+  const adv = (g.advance ?? 0) * upem / 1000;
+  const b = g.bounds || [0, 0, adv, 0];
+  const x0 = Math.min(0, b[0]), x1 = Math.max(adv, b[2], x0 + upem * 0.2);
+  const pad = upem * 0.06, w = x1 - x0 + 2 * pad, h = hi - lo + 2 * pad;
+  return `<svg class="${cls}" viewBox="${x0 - pad} ${-hi - pad} ${w} ${h}" preserveAspectRatio="xMidYMid meet">
+    <line class="base" x1="${x0 - pad}" x2="${x1 + pad}" y1="0" y2="0"/>
+    <line class="adv" x1="0" x2="0" y1="${-hi}" y2="${-lo}"/><line class="adv" x1="${adv}" x2="${adv}" y1="${-hi}" y2="${-lo}"/>
+    ${g.path ? `<path class="ink" transform="scale(1,-1)" d="${g.path}"/>` : ""}</svg>`;
+}
+
+function visibleGlyphs() {
+  const q = $("#q").value.trim().toLowerCase(), show = $("#show").value, sort = $("#sort").value;
+  const keep = { all: () => true, drawn: (g) => g.uses > 0, problems: (g) => problems(g).length, wrong: mapWrong,
+                 needs: needsChar, mapped: (g) => !!g.manual }[show];
+  let gs = state.data.glyphs.filter((g) => keep(g) && (!q ||
+    [shownChar(g), ...(g.tounicode || []), g.gid, g.name, ...(g.codes || []), g.key].some((v) => String(v ?? "").toLowerCase().includes(q))));
+  if (sort === "uses") gs = [...gs].sort((a, b) => b.uses - a.uses);
+  if (sort === "char") gs = [...gs].sort((a, b) => shownChar(a).localeCompare(shownChar(b), "fa"));
+  return gs;
+}
+
+function renderGrid() {
+  state.ext = extent();
+  const gs = visibleGlyphs();
+  $("#count").textContent = `${gs.length} of ${state.data.glyphs.length}`;
+  $("#grid").innerHTML = gs.map((g) => {
+    const p = problems(g);
+    const wrong = mapWrong(g) || g.tounicode_check === "wrong";
+    return `<div class="card${g.gid === state.gid ? " sel" : ""}${wrong ? " wrong" : ""}${g.uses ? "" : " undrawn"}${g.manual ? " mapped" : ""}" data-gid="${g.gid}" title="${esc(p.join(", ") || "gid " + g.gid)}${g.uses ? "" : " · not drawn"}">
+      ${shape(g)}
+      <div class="ch" style="color:${charColor(g.char_status)}"><bdi>${g.outline === "blank" ? '<span class="muted" style="font-size:12px">blank</span>' : readable(shownChar(g))}</bdi></div>
+      ${g.map?.length ? `<div class="maptext" title="what the ToUnicode map says">map ${mapLine(g)}</div>` : ""}
+      <div class="meta">${g.gid ?? "—"} · ${g.uses ? `×${g.uses}` : "not drawn"}</div></div>`;
+  }).join("") || '<div class="empty">No glyph matches.</div>';
+}
+
+// --- one glyph -------------------------------------------------------------------------------
+function selectGlyph(gid) {
+  state.gid = gid; setUrl();
+  document.querySelectorAll(".card.sel").forEach((el) => el.classList.remove("sel"));
+  document.querySelector(`.card[data-gid="${gid}"]`)?.classList.add("sel");
+  renderGlyph();
+}
+
+function renderGlyph() {
+  const el = $("#glyph");
+  const g = state.data?.glyphs.find((x) => x.gid === state.gid);
+  if (!g) {
+    el.innerHTML = `<p class="muted">Click a glyph to see what the PDF says about it and what Dabir reads.</p>
+      <h3>Character colors</h3><p class="note">${["shape", "manual", "proposed", "glyph-name", "tounicode", "unverified", "blank"].map(charStatus).join(" ")}</p>
+      <p class="note muted">Each glyph is drawn from the font program embedded in the PDF. The grey line is the baseline, the dashed lines the start and end of its advance.</p>`;
+    return;
+  }
+  state.ext = state.ext || extent();
+  const p = problems(g).filter((x) => x !== g.char_status);  // the status pill already says it
+  const tu = g.tounicode || [];
+  el.innerHTML = `
+    ${shape(g, "shape")}
+    <div class="bigch" style="color:${charColor(g.char_status)}"><bdi>${g.outline === "blank" ? '<span class="muted" style="font-size:16px">blank glyph</span>' : readable(shownChar(g))}</bdi></div>
+    <div style="margin:2px 0 8px">${charStatus(g.char_status)}${p.map((x) => ` <span class="flag" style="color:var(${x.includes("differ") ? "--warn" : "--bad"})">${esc(x)}</span>`).join("")}</div>
+    ${mapForm(g)}
+    ${state.bank ? `<h3>What Dabir reads</h3><dl>
+      <dt>character</dt><dd><bdi>${readable(g.char)}</bdi> <span class="muted">${cps(g.char)}</span></dd>
+      <dt>decided by</dt><dd>${esc(g.char_status) || "—"}${g.rule ? ` · ${esc(g.rule)}` : ""}</dd>
+      <dt>form</dt><dd>${esc(g.form) || "—"}</dd>
+      <dt>candidates</dt><dd>${(g.candidates || []).map((c) => `<bdi>${readable(c)}</bdi> <span class="muted">${cps(c)}</span>`).join(", ") || "—"}</dd>
+      <dt>ToUnicode</dt><dd>${esc(g.tounicode_check) || "—"}${checkNote(g)}</dd>
+      <dt>bank glyphs</dt><dd>${(g.bank_gids || []).join(", ") || "—"}</dd>
+    </dl>` : ""}
+    <h3>What the PDF stores</h3><dl>
+      <dt>glyph id</dt><dd>${g.gid ?? "—"}${g.name ? ` · ${esc(g.name)}` : ""}</dd>
+      <dt>codes</dt><dd>${(g.codes || []).map((c) => `${c} (0x${c.toString(16).toUpperCase()})`).join(", ")}</dd>
+      <dt>outline key</dt><dd>${g.key ?? `— <span class="muted">(${esc(g.outline || "")})</span>`}</dd>
+      <dt>advance</dt><dd>${g.advance ?? "—"} <span class="muted">/1000 em</span></dd>
+      <dt>ToUnicode</dt><dd>${g.map?.length
+        ? g.map.map((m) => `code ${m.code}: <bdi>${readable(m.text)}</bdi> <span class="muted">${cps(m.text)}</span> <span style="color:${entryColor(m.check)}">${esc(m.check)}</span>`).join("<br>")
+        : tu.length ? tu.map((t) => `<bdi>${readable(t)}</bdi> <span class="muted">${cps(t)}</span>`).join("<br>") : "—"}</dd>
+      ${g.actual_text?.length ? `<dt>ActualText</dt><dd>${g.actual_text.map((t) => `<bdi>${readable(t)}</bdi>`).join(", ")}</dd>` : ""}
+    </dl>
+    <h3>Where</h3>
+    <p class="note">${g.uses ? `${g.uses} times on ${g.pages.length} page${g.pages.length > 1 ? "s" : ""}` : "Never drawn: the font's map covers it, so its entry is checked all the same."}</p>
+    <div class="where">${(g.where || []).map((w) => `<a href="${pageUrl(state.doc.id, w.page, w.seq)}" title="page ${w.page + 1}, glyph ${w.seq}">p${w.page + 1}·#${w.seq}</a>`).join("")}${g.uses > (g.where || []).length ? '<span class="muted">…</span>' : ""}</div>
+    <p class="note muted" style="margin-top:8px">Pages: ${g.pages.map((pg) => `<a href="${pageUrl(state.doc.id, pg)}">${pg + 1}</a>`).join(" ")}</p>`;
+}
+
+// What the ToUnicode check means for this glyph, in words, when it is not plain agreement.
+function checkNote(g) {
+  const tu = (g.tounicode || [])[0] || "";
+  const said = `<bdi>${readable(tu)}</bdi>`, read = `<bdi>${readable(g.char)}</bdi>`;
+  const note = {
+    variant: `: the PDF's map says ${said}, another form of ${read}; a reader sees the same`,
+    differs: `: the glyph's name says ${read}, the PDF's map says ${said}; no font to check them against`,
+    wrong: `: the PDF's map says ${said}, but the glyph is ${read}`,
+  }[g.tounicode_check];
+  return note ? `<div class="note" style="font-family:inherit;color:var(--muted)">${note}</div>` : "";
+}
+
+// The form to say what a glyph shows. The entry is saved by its outline key, so it serves this
+// shape in every PDF; Enter saves and moves to the next glyph of the list shown.
+function mapForm(g) {
+  if (!g.key || g.outline !== "ink" || !state.mapping) return "";
+  const m = g.manual, settled = g.char_status === "shape";
+  const value = m ? m.char : (g.char_status === "proposed" ? g.char : "");
+  return `<form class="mapform" id="mapform" autocomplete="off">
+    <b>What this glyph shows</b>
+    ${settled && !m ? `<p class="note muted" style="margin:4px 0 0">The font gives it one character; an entry here is kept, but the font's character wins.</p>` : ""}
+    <label for="mapchar">Character(s), or code points such as U+06CC</label>
+    <input id="mapchar" class="big" dir="auto" value="${esc(value)}" placeholder="?">
+    <label for="mapnote">Note (optional)</label>
+    <input id="mapnote" value="${esc(m?.note || "")}" placeholder="why, or anything worth keeping">
+    <div class="row">
+      <button type="submit" class="primary">Save</button>
+      ${m ? '<button type="button" id="mapclear">Remove</button>' : ""}
+      <span id="mapmsg" class="note muted">${m ? `Mapped by hand: <bdi>${readable(m.char)}</bdi>` : "Enter saves and moves on"}</span>
+    </div></form>`;
+}
+
+async function saveMapping(char, note, next = true) {
+  const g = state.data.glyphs.find((x) => x.gid === state.gid);
+  if (!g) return;
+  const order = visibleGlyphs().map((x) => x.gid), at = order.indexOf(g.gid);
+  $("#mapmsg").textContent = "Saving…";
+  try {
+    state.mapping = await api("/api/mapping", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: g.key, char, note, font: state.data.font.base_font, glyph: g.gid }),
+    });
+    state.data = await api(`/api/docs/${state.doc.id}/fonts/${state.font}`);
+  } catch (e) { $("#mapmsg").textContent = e.message; $("#mapmsg").className = "note err"; return; }
+  // the next glyph of the list as it was shown (with "needs a character" the saved one drops out)
+  let gid = g.gid;
+  if (next && char) {
+    const left = visibleGlyphs().map((x) => x.gid);
+    gid = order.slice(at + 1).find((x) => left.includes(x)) ?? left.find((x) => x !== g.gid) ?? g.gid;
+  }
+  renderGrid(); renderMapbar();
+  selectGlyph(gid);
+  document.querySelector(".card.sel")?.scrollIntoView({ block: "nearest" });
+  $("#mapchar")?.focus(); $("#mapchar")?.select();
+}
+
+$("#glyph").addEventListener("submit", (e) => {
+  if (e.target.id !== "mapform") return;
+  e.preventDefault();
+  const char = $("#mapchar").value.trim();
+  if (!char) { $("#mapmsg").textContent = "Type the character first (Remove deletes an entry)."; $("#mapmsg").className = "note err"; return; }
+  saveMapping(char, $("#mapnote").value.trim());
+});
+$("#glyph").addEventListener("click", (e) => { if (e.target.id === "mapclear") saveMapping("", "", false); });
+
+start();
+</script>
+</body>
+</html>

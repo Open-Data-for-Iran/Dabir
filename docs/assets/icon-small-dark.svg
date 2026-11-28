@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img">
+<title>Dabir</title>
+<mask id="cut"><rect width="32" height="32" fill="#fff"/><polygon points="4,1.4 12.6,1.4 4,10" fill="#000"/><polyline points="16.6,13.4 16.6,13.4 17.572,13.485 18.515,13.738 19.4,14.15 20.2,14.71 20.89,15.4 21.45,16.2 21.862,17.085 22.115,18.028 22.2,19 22.115,19.972 21.862,20.915 21.45,21.8 20.89,22.6 20.2,23.29 19.4,23.85 18.515,24.262 17.572,24.515 16.6,24.6 15,24.6" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></mask>
+<g mask="url(#cut)">
+<rect x="5" y="2.4" width="22" height="27.2" rx="2.6" fill="#E9EEF1"/>
+</g>
+<polyline points="10.4,13.4 10.4,24.6" fill="none" stroke="#2CC2B7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
