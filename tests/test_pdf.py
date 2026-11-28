@@ -280,3 +280,19 @@ def test_bare_cff_program_gives_the_same_keys_as_the_otf_in_the_bank():
     pdf_keys = dict(zip(prog.names, prog.keys, strict=True))
     assert pdf_keys["a"] == bank_keys["a"] and pdf_keys["b"] == bank_keys["b"] and bank_keys["a"]
     assert dict(zip(prog.names, prog.advances, strict=True))["a"] == 500
+
+
+def test_the_same_glyph_at_two_sizes_far_apart_is_no_duplicate(tmp_path):
+    # the duplicate check's grid follows the font size: these two land in buckets with the same
+    # numbers (387.61 / 0.648 and 329.68 / 0.552 both round to 597-598, as do the y's), though they
+    # are 130 points apart. Found on HIES 1401, page 14, where two letters of a heading vanished.
+    pdf = PDF()
+    content = (
+        b"BT /F1 12.96 Tf 1 0 0 1 387.61 771.6 Tm <0002> Tj ET\n"
+        b"BT /F1 11.04 Tf 1 0 0 1 329.68 657.1 Tm <0002> Tj ET\n"
+    )
+    path = tmp_path / "sizes.pdf"
+    path.write_bytes(page_pdf({"F1": type0_font(pdf, sample_font())}, content, pdf))
+    a, b = read_pdf(path).glyphs.sort("seq").to_dicts()
+    assert (a["size"], b["size"]) == (12.96, 11.04)
+    assert a["duplicate_of"] is None and b["duplicate_of"] is None

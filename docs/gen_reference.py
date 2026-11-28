@@ -336,7 +336,8 @@ def thresholds_md() -> str:
         "# Thresholds\n",
         "The numbers Dabir's rules depend on. They are module constants, not options: to try another",
         "value, change it in the source (or set it on the module before calling, for an experiment).",
-        "Most are first guesses calibrated on the HIES questionnaires ([as-seen.md](../design/as-seen.md)).\n",
+        "Most are first guesses calibrated on the HIES questionnaires"
+        " ([as-seen.md](../design/as-seen.md)).\n",
     ]
     for module in THRESHOLD_MODULES:
         rows = threshold_rows(module)

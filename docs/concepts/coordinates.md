@@ -18,11 +18,13 @@ and `ctm`, the matrix from the PDF's own user space).
 | `ink_x0`, `ink_y0`, `ink_x1`, `ink_y1` | the box around the glyph's outline; null for empty glyphs |
 | `size` | the font size, in points |
 | `matrix` | from the glyph's own space (1 = 1 em) to page space: scaling, rotation, skew |
-| `displacement` | how far the pen moves after the glyph, from the PDF's widths |
+| `displacement` | the glyph's width in page space, from the PDF's widths: how far the pen moves after it, less the character and word spacing |
 | `advance` | the glyph's width in the font itself, in 1000 units per em |
 
-`displacement` is what positions follow; `advance` is what identification compares, because PDF
-producers round the widths they store.
+`displacement` is what gaps between glyphs are measured from; `advance` is what identification
+compares, because PDF producers round the widths they store. The spacing is left out because some
+producers set right-to-left text with a negative character spacing that moves the pen backwards,
+which says nothing of where a glyph ends.
 
 ## Lines, segments, words, blocks
 

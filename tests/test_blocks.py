@@ -186,3 +186,13 @@ def test_1399_page_15_rows_and_wrapped_cells():
     assert "قیمت واحد\n(ریال)" in texts
     assert "انواع چای داخلی" in texts and "انواع چای خارجی" in texts  # rows apart
     assert any(t.startswith("انواع کنسرو") and "\nقبل (شامل" in t for t in texts)  # a wrapped cell together
+
+
+def test_each_thin_rectangle_of_one_filled_path_is_a_rule(tmp_path):
+    # one path, one fill, a whole table's borders: its box is thick, its subpaths thin (HIES 1393)
+    content = b"0 g 100 100 1 200 re 300 100 1 200 re 100 300 201 1 re f\n"
+    assert rules_of(tmp_path, content) == [
+        ("h", 100, 300, 301, 301),
+        ("v", 100, 100, 101, 300),
+        ("v", 300, 100, 301, 300),
+    ]

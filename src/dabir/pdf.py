@@ -102,7 +102,7 @@ GLYPH_SCHEMA = {
     "size": pl.Float64,  # font size in points
     "matrix": pl.List(pl.Float64),  # text rendering matrix: glyph space (1 = 1 em) to page space
     "advance": pl.Int32,  # from the font program, in 1000 units per em
-    "displacement": pl.Float64,  # pen movement in page space, from the PDF's widths
+    "displacement": pl.Float64,  # the glyph's width in page space, from the PDF's widths (spacing left out)
     "ink_x0": pl.Float64,  # the outline's box in page space; null without an outline
     "ink_y0": pl.Float64,
     "ink_x1": pl.Float64,
@@ -431,10 +431,10 @@ def _encoding_name(font: Any, raw: Any) -> str:
 
 
 def _rules(page: Any) -> list[dict[str, Any]]:
-    """The rules a page draws: thin filled rectangles, and straight stroked segments (closing edges
-    of subpaths included, so every side of a stroked box), either one horizontal or vertical. Pieces
-    of one line (a border drawn cell by cell) are merged first; a rule is then at most RULE_THIN
-    thick and at least RULE_LONG long."""
+    """The rules a page draws: thin filled rectangles (each subpath of a filled path on its own), and
+    straight stroked segments (closing edges of subpaths included, so every side of a stroked box),
+    either one horizontal or vertical. Pieces of one line (a border drawn cell by cell) are merged
+    first; a rule is then at most RULE_THIN thick and at least RULE_LONG long."""
     pieces: list[dict[str, Any]] = []
 
     def add(x0: float, y0: float, x1: float, y1: float) -> None:
@@ -453,9 +453,23 @@ def _rules(page: Any) -> list[dict[str, Any]]:
     except Exception:
         return []
     for path in paths:
-        x0, y0, x1, y1 = (float(v) for v in path.bbox)
         if getattr(path, "fill", False):
-            add(x0, y0, x1, y1)
+            # each subpath on its own: one path can fill many thin rectangles (a whole table's
+            # borders), whose box together is thick
+            subpaths: list[list[tuple[float, float]]] = []
+            for seg in getattr(path, "segments", []) or []:
+                pts = [(float(p[0]), float(p[1])) for p in (getattr(seg, "points", ()) or ())]
+                if seg.operator == "m" or not subpaths:
+                    subpaths.append([])
+                subpaths[-1] += pts
+            if not any(subpaths):  # no segments to go by: the path's box
+                subpaths = [
+                    [(float(path.bbox[0]), float(path.bbox[1])), (float(path.bbox[2]), float(path.bbox[3]))]
+                ]
+            for sp in subpaths:
+                if sp:
+                    xs, ys = [p[0] for p in sp], [p[1] for p in sp]
+                    add(min(xs), min(ys), max(xs), max(ys))
         if getattr(path, "stroke", False):
             last = start = None
             for seg in getattr(path, "segments", []) or []:
@@ -608,7 +622,7 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
             }
         )
         rule_rows += [{"page": pi, **r} for r in _rules(page)]
-        recent: dict[tuple[Any, ...], int] = {}
+        recent: dict[tuple[Any, ...], tuple[int, float, float]] = {}  # bucket -> seq, origin
         for seq, g in enumerate(page.glyphs):
             font = g.font
             fid = id(font)
@@ -697,19 +711,22 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
             inside = x0c - 1 <= ox <= x1c + 1 and y0c - 1 <= oy <= y1c + 1
             size = float(g.size)
             tol = max(size * DUPLICATE_EM, 0.01)
-            bucket = (font_num[fid], gid, code, round(ox / tol), round(oy / tol))
+            # the grid's spacing follows the size, so the size is part of the key: two glyphs of
+            # different sizes far apart could otherwise fall in buckets with the same numbers
+            bucket = (font_num[fid], gid, code, round(size, 3), round(ox / tol), round(oy / tol))
             dup = None
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
-                    b = (*bucket[:3], bucket[3] + dx, bucket[4] + dy)
-                    if b in recent:
-                        dup = recent[b]
+                    b = (*bucket[:4], bucket[4] + dx, bucket[5] + dy)
+                    hit = recent.get(b)
+                    if hit is not None and abs(hit[1] - ox) <= tol and abs(hit[2] - oy) <= tol:
+                        dup = hit[0]
                         break
                 if dup is not None:
                     break
             if dup is None:
-                recent[bucket] = seq
-            disp = g.displacement
+                recent[bucket] = (seq, ox, oy)
+            disp = _width(g, m, gs, code)
             rows.append(
                 {
                     "page": pi,
@@ -724,7 +741,7 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
                     "size": size,
                     "matrix": list(m),
                     "advance": advance,
-                    "displacement": float((disp[0] ** 2 + disp[1] ** 2) ** 0.5),
+                    "displacement": disp,
                     "ink_x0": ink[0],
                     "ink_y0": ink[1],
                     "ink_x1": ink[2],
@@ -752,6 +769,26 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
         rules=rules,
         maps=pl.DataFrame(map_rows, schema=MAP_SCHEMA, orient="row"),
     )
+
+
+def _width(g: Any, m: tuple[float, ...], gs: Any, code: int) -> float:
+    """The glyph's width along its writing direction, in page space, from the PDF's widths: the
+    pen's movement after it, less the character spacing (Tc) and, after a space, the word spacing
+    (Tw). Some producers set right-to-left text with a negative Tc that moves the pen backwards;
+    the movement then says nothing of the glyph's width, which is what gaps are measured from."""
+    dx, dy = (float(v) for v in g.displacement)
+    ux, uy = m[0], m[1]
+    scale = (ux * ux + uy * uy) ** 0.5
+    if scale == 0:
+        return float((dx * dx + dy * dy) ** 0.5)
+    along = (dx * ux + dy * uy) / scale  # signed: negative when the pen moves backwards
+    tfs = float(getattr(gs, "fontsize", 0) or 0)
+    if not tfs:
+        return abs(along)
+    spacing = float(getattr(gs, "charspace", 0) or 0)
+    if code == 32:
+        spacing += float(getattr(gs, "wordspace", 0) or 0)
+    return max(along - spacing * scale / tfs, 0.0)
 
 
 def _outline_state(prog: Program | None, gid: int | None) -> str:

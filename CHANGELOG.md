@@ -51,6 +51,17 @@ The first version: Persian text read from PDFs by glyph shape, with every charac
   object numbers.
 - The viewer drew glyphs only for fonts listed in a page's own resources; it now draws them from the
   program read with the document.
+- Glyphs far apart could be marked duplicates (`duplicate_of`) of one another and dropped from the
+  text: the check for a glyph drawn twice filed glyphs on a grid whose spacing follows the font
+  size, without the size in the key, so the same letter at two sizes could share a cell. Found on
+  HIES 1401, where two letters of a heading vanished.
+- `displacement` is now the glyph's own width from the PDF's widths. It was the length of the
+  pen's movement, which includes the character and word spacing: a producer that sets right-to-left
+  text with a negative character spacing made every glyph look followed by a space
+  ("ا ستعلا جی").
+- A filled path that draws many thin rectangles at once (a whole table's borders in one path, as
+  in HIES 1393 and 1394) gave no rules: its box together is thick. Each subpath is now judged on its
+  own.
 
 ### The bank
 

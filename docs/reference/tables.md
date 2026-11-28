@@ -24,7 +24,7 @@ One row per glyph drawn, in content-stream order. In `read_pdf(...).glyphs`; `gl
 | `size` | Float64 | font size in points |
 | `matrix` | List(Float64) | text rendering matrix: glyph space (1 = 1 em) to page space |
 | `advance` | Int32 | from the font program, in 1000 units per em |
-| `displacement` | Float64 | pen movement in page space, from the PDF's widths |
+| `displacement` | Float64 | the glyph's width in page space, from the PDF's widths (spacing left out) |
 | `ink_x0` | Float64 | the outline's box in page space; null without an outline |
 | `ink_y0` | Float64 | as `ink_x0` |
 | `ink_x1` | Float64 | as `ink_x0` |
