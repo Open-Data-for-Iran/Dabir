@@ -5,7 +5,8 @@
 - `candidates`: every character the matched bank glyph can stand for (its cmap entries and GSUB
   origins, presentation forms as base letters);
 - `form`: its letter form, when the bank knows exactly one (isolated, initial, medial, final); for a
-  `tounicode` character, the form the PDF's map names (`map_form`);
+  `tounicode` character, or a `glyph-name` one whose name gives no form, the form the PDF's map names
+  (`map_form`);
 - `char`: the as-seen character; `char_status` says how it was decided:
 
   | status | meaning |
@@ -51,8 +52,8 @@ PERSIAN_FOR = {"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ۀ", "ہ": "ه"}
 
 CHAR_COLUMNS = {
     "candidates": pl.List(pl.String),  # every character the bank glyph can stand for, as base letters
-    # isolated, initial, medial or final, when the bank (or, for a tounicode character, the PDF's map)
-    # names exactly one
+    # isolated, initial, medial or final, when the bank names exactly one; for a glyph-name or
+    # tounicode character, the form the PDF names
     "form": pl.String,
     "char": pl.String,  # the character a reader sees
     "char_status": pl.String,  # shape, manual, proposed, glyph-name, tounicode, unverified or blank
@@ -242,6 +243,9 @@ def glyph_chars(
                 row["char"], row["form"] = decoded
                 row["char_status"] = "glyph-name"
                 row["tounicode_check"] = tounicode_check(tu, [decoded[0]], settled=False)
+                # a name such as uni0647 gives the letter alone; the map may say which form it is
+                if not row["form"] and tu == decoded[0] and r["font"] in trusted:
+                    row["form"] = map_form(r["font"], r["tounicode"], isolated)
             else:
                 row["char"] = tu
                 row["char_status"] = "tounicode" if r["font"] in trusted and tu.strip() else "unverified"

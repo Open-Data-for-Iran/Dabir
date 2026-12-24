@@ -219,15 +219,17 @@ MAPPED = {
 }
 
 
-def mapped_line(tmp_path, names, gaps=None, tounicode=MAPPED):
+def mapped_line(tmp_path, names, gaps=None, tounicode=MAPPED, glyph_names=None):
     """The text of one line: glyphs named in reading order, set right to left with no gap between them
-    but `gaps` (index of the glyph before the gap -> points)."""
+    but `gaps` (index of the glyph before the gap -> points). `glyph_names` gives some glyphs a name
+    that decodes (key of MAPPED -> name in the font)."""
     (tmp_path / "fonts" / "s").mkdir(parents=True)
     make_font({"a": [square(0, 0, 50)]}, family="Other").save(tmp_path / "fonts" / "s" / "other.ttf")
     build(tmp_path / "fonts", tmp_path)
     order = list(MAPPED)
     # glyph names that decode to nothing: "noname00"...
-    shapes = {f"noname{i:02}": [square(100, 0, 110 + 20 * i)] for i in range(len(order))}
+    known = glyph_names or {}
+    shapes = {known.get(n, f"noname{i:02}"): [square(100, 0, 110 + 20 * i)] for i, n in enumerate(order)}
     font = make_font(shapes, advances=dict.fromkeys(shapes, 500), family="Mapped")
     pdf = PDF()
     codes = {order.index(n) + 1: t for n, t in tounicode.items()}
@@ -242,7 +244,7 @@ def mapped_line(tmp_path, names, gaps=None, tounicode=MAPPED):
     doc = read_pdf(path)
     fonts = identify_fonts(doc, bank)
     chars = glyph_chars(doc, bank, fonts)
-    assert set(chars["char_status"]) == {"tounicode"}
+    assert set(chars["char_status"]) == {"glyph-name" if n in known else "tounicode" for n in names}
     return page_lines(doc, bank, fonts, chars).lines["text"].to_list()
 
 
@@ -258,6 +260,15 @@ def mapped_line(tmp_path, names, gaps=None, tounicode=MAPPED):
 )
 def test_half_space_from_the_forms_tounicode_names(tmp_path, names, text):
     assert mapped_line(tmp_path, names) == [text]
+
+
+def test_a_glyph_name_without_a_form_takes_the_form_the_map_names(tmp_path):
+    # Sahel names the isolated heh uni0647: the letter is known, its form only from the map
+    named = {"heh": "uni0647"}
+    assert mapped_line(tmp_path / "a", ["heh", "hehIni", "alefFin"], glyph_names=named) == [f"ه{ZWNJ}ها"]
+    assert mapped_line(tmp_path / "b", ["heh", "hehFin"], glyph_names=named) == ["هه"]  # contradiction
+    plain = {"heh": "ه", "alef": "ا"}
+    assert mapped_line(tmp_path / "c", ["heh", "alef"], tounicode=plain, glyph_names=named) == ["ها"]
 
 
 @pytest.mark.parametrize("letter", ["alef", "dal", "reh", "waw", "alefFin", "dalFin", "hamza"])
@@ -301,9 +312,13 @@ def test_the_1403_law_reads_with_its_half_spaces():
     )
     if not path.exists():
         pytest.skip("the 1403 budget law not present")
-    text = dabir.read(path, pages=[24]).page_text(24)
+    doc = dabir.read(path, pages=[24, 150])
+    text = doc.page_text(24)
     for word in ("دستگاه‌های", "می‌شود", "سه‌ماهه"):
         assert word in text and word.replace(ZWNJ, "") not in text
+    # here the isolated heh is read from its glyph name, uni0647; one word is printed joined
+    text = doc.page_text(150)
+    assert text.count("دستگاه‌های") == 2 and text.count("دستگاههای") == 1
 
 
 @pytest.mark.corpus

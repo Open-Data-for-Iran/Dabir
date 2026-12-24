@@ -50,8 +50,8 @@ The first version: Persian text read from PDFs by glyph shape, with every charac
 
 - Half spaces were lost in text read from ToUnicode alone (`دستگاههای` for `دستگاه‌های`, in the 1403
   budget law, set in Sahel): the letter forms the map names were dropped with the presentation forms.
-  `form` now keeps them for `tounicode` characters, and half spaces and joins use them as they use
-  the bank's.
+  `form` now keeps them for `tounicode` characters, and for `glyph-name` ones whose name gives no
+  form (`uni0647`), and half spaces and joins use them as they use the bank's.
 - Fonts written inline in a page's resources, and fonts used only inside a form XObject, all had
   font number 0, which multiplied glyph rows in every join and lost their names and ToUnicode
   flags. Inline fonts now get negative numbers, one per distinct font; fonts in forms keep their

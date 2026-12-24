@@ -416,6 +416,14 @@ Measured on 46 PDFs (15 budget volumes, 24 HIES questionnaires, the 7 corpus ext
 of that law gain 1,913 half spaces each and change in nothing else; the text of the other 44 is
 unchanged. A map that names plain letters only still gives no half spaces.
 
+**As built (2026-12-24): glyph names without a form.** A name such as `uni0647` gives the letter and
+no form, so the isolated heh of the same law's second Sahel build still gave no half space. Where the
+name gives no form and a trusted map names the same letter, the form is taken from the map by the
+rule above, and the same check on the next letter now holds for every `glyph-name` character. The two
+copies of the law gain 584 more half spaces each. 64 other PDFs (13 budget volumes, 44 HIES
+questionnaires, the 7 extracts; every page, every third or every twelfth) read the same. What stays
+joined is printed joined: `دستگاههای` on PDF page 151, with ﻫ and ﻬ.
+
 ### 7.3 Joins
 
 Joined letters are confirmed by their forms (B initial or medial, A medial or final). A pair whose
