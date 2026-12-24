@@ -4,7 +4,7 @@ What changed in each version of Dabir that a user would notice. Dabir follows
 [semantic versioning](https://semver.org/); while it is at version 0, any release may change the
 public API (`dabir.__all__`), and this file says when one does.
 
-## Unreleased
+## 0.1.0 (not released yet)
 
 The first version: Persian text read from PDFs by glyph shape, with every character's provenance.
 

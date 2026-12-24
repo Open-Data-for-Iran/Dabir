@@ -1,14 +1,33 @@
 [project]
 name = "dabir"
-version = "0.0.1"
+version = "0.1.0"
 description = "Read Persian text out of PDFs correctly: font triage, glyph repair, reading order and normalisation, with every guess marked"
 readme = "README.md"
 authors = [
     { name = "Mohammad Amin Alavian" }
 ]
 requires-python = ">=3.11"
-license = "MIT"
-license-files = ["LICENSE"]
+# Dabir's code is MIT, the Vazirmatn fonts in the package are OFL-1.1. The B fonts carry no written
+# licence, so no expression can name one (docs/guides/bank.md, "Fonts and licences").
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "src/dabir/fonts/vazirmatn/OFL.txt"]
+keywords = ["pdf", "persian", "farsi", "text-extraction", "fonts", "glyphs", "tounicode", "rtl"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: Persian",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Text Processing :: Fonts",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
 dependencies = [
     "fonttools>=4.50",
     "pikepdf>=9",
@@ -18,6 +37,12 @@ dependencies = [
     "typer>=0.29",
     "uharfbuzz>=0.40",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Open-Data-for-Iran/Dabir"
+Documentation = "https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/index.md"
+Changelog = "https://github.com/Open-Data-for-Iran/Dabir/blob/master/CHANGELOG.md"
+Issues = "https://github.com/Open-Data-for-Iran/Dabir/issues"
 
 [project.scripts]
 dabir = "dabir.cli:main"

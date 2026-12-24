@@ -163,3 +163,11 @@ and after: no character changes. In each copy of the law 23,769 glyphs are now c
 7 lines out of some 7,400 lose word spaces, because the space width comes from the partial match (0.273 em)
 and no longer from the PDF's own font (0.269 em), and spaces squeezed to about half of it fall below the threshold.
 The other 44 PDFs read the same.
+
+**The B font files go to PyPI with the package** (decided 2026-12-25). The first release on PyPI ships
+the same 39 font files as the repository, the 30 B fonts among them, on the same reasoning as before:
+Borna Rayaneh distributes the B fonts freely and they are in wide use. They still carry no written
+licence, and 20 of the 30 are MRT's modified builds. Shipping only their tables was considered: glyphs
+would still be identified, but the render check would skip B font lines unless given the files. The
+package's licence expression (`MIT AND OFL-1.1`) covers Dabir's code and Vazirmatn, not the B fonts;
+the README says so.

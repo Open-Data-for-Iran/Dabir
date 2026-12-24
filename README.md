@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.svg">
-  <img src="docs/assets/icon.svg" width="96" height="96" alt="The Dabir icon: a page with the letter د on it, drawn as the bowl of a D">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Open-Data-for-Iran/Dabir/master/docs/assets/icon-512-dark.png">
+  <img src="https://raw.githubusercontent.com/Open-Data-for-Iran/Dabir/master/docs/assets/icon-512.png" width="96" height="96" alt="The Dabir icon: a page with the letter د on it, drawn as the bowl of a D">
 </picture>
 
 # Dabir
@@ -13,15 +13,29 @@ Iran projects. Today the same repair lives twice:
 
 | Project | What it reads | How it repairs fonts |
 |---|---|---|
-| [HIESIR-Codebook](../../HIESIR-Codebook) | HIES questionnaires 1363–1403 | PyMuPDF glyphs, `glyph_db.json` (567 outline hashes) |
-| [Mostanad](../Mostanad) | SCI yearbooks, any uploaded PDF | playa-pdf + pdfium, `glyph_table.json` (493 hashes) |
+| [HIESIR-Codebook](https://github.com/Open-Data-for-Iran/HIESIR-Codebook) | HIES questionnaires 1363–1403 | PyMuPDF glyphs, `glyph_db.json` (567 outline hashes) |
+| Mostanad | SCI yearbooks, any uploaded PDF | playa-pdf + pdfium, `glyph_table.json` (493 hashes) |
 
 The two tables share only 282 hashes, because the two projects hash outlines
-differently. See **[docs/design/problem.md](docs/design/problem.md)** for the full problem.
+differently. See **[docs/design/problem.md](https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/design/problem.md)** for the full problem.
+
+## Install
+
+Dabir needs Python 3.11 or later.
+
+```powershell
+pip install dabir
+```
+
+For the [viewer](#viewer) as well:
+
+```powershell
+pip install "dabir[viz]"
+```
 
 ## Documentation
 
-Start with **[Getting started](docs/getting-started.md)**, then see [the documentation](docs/index.md)
+Start with **[Getting started](https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/getting-started.md)**, then see [the documentation](https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/index.md)
 for guides (command line, Python, the output tables, the render check, the viewer, the bank) and the
 concepts behind them.
 
@@ -34,16 +48,16 @@ print(r.page_text(0))
 
 ## Status
 
-Phases 1 to 6 of [docs/design/as-seen.md](docs/design/as-seen.md) are written:
+Phases 1 to 6 of [docs/design/as-seen.md](https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/design/as-seen.md) are written:
 
 | Command | What it gives | Phase |
 |---|---|---|
-| `uv run dabir bank build`, `bank add`, `bank show NAME` | the font bank | |
-| `uv run dabir glyphs FILE.pdf` | glyph records | 1 |
-| `uv run dabir fonts FILE.pdf` | which bank font drew each font of the PDF, and is its ToUnicode map sound | 2 |
-| `uv run dabir chars FILE.pdf` | the character of each glyph, and how it was decided | 3 |
-| `uv run dabir text FILE.pdf` | words and lines in reading order, then blocks such as table cells and paragraphs | 4, 5 |
-| `uv run dabir check FILE.pdf` | the render check: does the text, drawn with the bank font, look like the page? | 6 |
+| `dabir bank build`, `bank add`, `bank show NAME` | the font bank | |
+| `dabir glyphs FILE.pdf` | glyph records | 1 |
+| `dabir fonts FILE.pdf` | which bank font drew each font of the PDF, and is its ToUnicode map sound | 2 |
+| `dabir chars FILE.pdf` | the character of each glyph, and how it was decided | 3 |
+| `dabir text FILE.pdf` | words and lines in reading order, then blocks such as table cells and paragraphs | 4, 5 |
+| `dabir check FILE.pdf` | the render check: does the text, drawn with the bank font, look like the page? | 6 |
 
 On the HIES questionnaires 1382–1403, 99.93% of the line segments the render check can test redraw
 the page exactly; the rest point at the text's remaining errors (docs/design/as-seen.md §9a).
@@ -64,14 +78,15 @@ A local web app for inspecting what Dabir reads. Open a PDF, then:
   used.
 
 ```powershell
-uv run --extra viz dabir serve
+dabir serve
 ```
 
 Then open http://127.0.0.1:8765. Uploads stay on your machine, in a temporary folder.
 
 ## Develop
 
-Requires [uv](https://docs.astral.sh/uv/).
+In a checkout of the repository, with [uv](https://docs.astral.sh/uv/). There, write `uv run dabir`
+for `dabir`, and `uv run --extra viz dabir serve` for the viewer.
 
 ```powershell
 uv sync
@@ -85,8 +100,8 @@ uv run pytest
 uv run ruff check
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) lists every check a change must pass, the conventions, and how to
-add fonts to the bank. [CHANGELOG.md](CHANGELOG.md) records what changed.
+[CONTRIBUTING.md](https://github.com/Open-Data-for-Iran/Dabir/blob/master/CONTRIBUTING.md) lists every check a change must pass, the conventions, and how to
+add fonts to the bank. [CHANGELOG.md](https://github.com/Open-Data-for-Iran/Dabir/blob/master/CHANGELOG.md) records what changed.
 
 ## Layout
 
@@ -95,7 +110,7 @@ add fonts to the bank. [CHANGELOG.md](CHANGELOG.md) records what changed.
 | `src/dabir/` | the library |
 | `tests/` | tests; `-m corpus` ones need the PDFs |
 | `corpus/` | test PDFs (not in git), listed in `corpus.csv` |
-| `src/dabir/fonts/` | the fonts that ship with Dabir, a handful of common ones, described glyph by glyph on first use ([the font bank](docs/guides/bank.md)) |
+| `src/dabir/fonts/` | the fonts that ship with Dabir, a handful of common ones, described glyph by glyph on first use ([the font bank](https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/guides/bank.md)) |
 | `docs/index.md` | the documentation: getting started, guides (`docs/guides/`), concepts (`docs/concepts/`) |
 | `docs/reference/` | reference pages generated from the code by `docs/gen_reference.py` (do not edit) |
 | `docs/design/problem.md` | what is broken and why, and what Dabir must do |
@@ -107,4 +122,6 @@ add fonts to the bank. [CHANGELOG.md](CHANGELOG.md) records what changed.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+Dabir's code is MIT, see [LICENSE](https://github.com/Open-Data-for-Iran/Dabir/blob/master/LICENSE). The fonts that ship with it are not: Vazirmatn is under
+the SIL Open Font License 1.1, and the B fonts carry no written licence
+([Fonts and licences](https://github.com/Open-Data-for-Iran/Dabir/blob/master/docs/guides/bank.md#fonts-and-licences)).

@@ -1,3 +1,6 @@
+import tomllib
+from pathlib import Path
+
 import dabir
 from dabir.cli import main
 
@@ -6,6 +9,11 @@ def test_version(capsys):
     assert dabir.__version__
     assert main(["--version"]) == 0
     assert dabir.__version__ in capsys.readouterr().out
+
+
+def test_version_is_the_packages():
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    assert dabir.__version__ == tomllib.loads(pyproject.read_text("utf-8"))["project"]["version"]
 
 
 def test_help_without_command(capsys):

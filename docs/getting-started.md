@@ -4,14 +4,28 @@ Dabir (دبیر, "scribe") reads Persian text out of PDFs as a reader sees it on
 trust the text a PDF says it holds. It identifies each font by its glyph shapes, takes characters from
 a reference copy of that font, and marks every character it could not verify.
 
-This page takes you from a fresh checkout to the text of one page.
+This page takes you from installing Dabir to the text of one page.
 
 ## Install
 
-Dabir is not on PyPI yet. It needs Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
+Dabir needs Python 3.11 or later.
 
 ```powershell
-git clone <the Dabir repository> Dabir
+pip install dabir
+```
+
+The web viewer needs the `viz` extra: `pip install "dabir[viz]"`, then `dabir serve` (see
+[the viewer](guides/viewer.md)).
+
+The commands in these pages start with `uv run`, for a checkout of the repository. With Dabir
+installed by pip, leave `uv run` out.
+
+### From a checkout
+
+This needs [uv](https://docs.astral.sh/uv/).
+
+```powershell
+git clone https://github.com/Open-Data-for-Iran/Dabir.git Dabir
 ```
 
 ```powershell
@@ -22,8 +36,7 @@ cd Dabir
 uv sync
 ```
 
-The web viewer needs the `viz` extra; `uv run --extra viz dabir serve` installs it and starts the
-viewer (see [the viewer](guides/viewer.md)).
+`uv run --extra viz dabir serve` installs the `viz` extra and starts the viewer.
 
 ## The fonts Dabir reads with
 

@@ -102,6 +102,30 @@ adding files: a synthetic PDF shows exactly the case it tests, and needs no lice
   Outline keys change with it, so mappings (`--map` files) must be checked against the new keys.
 - A mapping entry is a person's call made by looking at the glyph; say why in its `note`.
 
+## Release
+
+GitHub Actions publishes Dabir to PyPI ([release.yml](.github/workflows/release.yml)) by [Trusted
+Publishing](https://docs.pypi.org/trusted-publishers/), so no token is stored anywhere. A version's
+files can never be replaced on PyPI: a mistake needs a new version.
+
+Once, before the first release:
+
+1. In the repository's settings, make the environments `testpypi` and `pypi`. Give `pypi` a required
+   reviewer: without one, a pushed tag publishes with nobody asked.
+2. On PyPI and on TestPyPI, add a pending publisher for the project `dabir`: owner
+   `Open-Data-for-Iran`, repository `Dabir`, workflow `release.yml`, environment `pypi` (on TestPyPI,
+   `testpypi`).
+
+For each release:
+
+1. Set the version, in `pyproject.toml` and `uv.lock` with `uv version X.Y.Z`, and in
+   `src/dabir/__init__.py` (a test checks that they agree). Date its section in
+   [CHANGELOG.md](CHANGELOG.md).
+2. Merge to `master`. To rehearse, run the Release workflow by hand on GitHub: it publishes to
+   TestPyPI, once per version.
+3. Tag the commit `vX.Y.Z` and push the tag. The workflow runs the checks, builds, tries the wheel on
+   its own, and waits for the reviewer before it publishes.
+
 ## Licence
 
 Dabir is MIT-licensed ([LICENSE](LICENSE)). By contributing you agree that your contribution is
