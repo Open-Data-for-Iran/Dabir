@@ -12,7 +12,8 @@ The first version: Persian text read from PDFs by glyph shape, with every charac
 
 - **Glyph records** (`read_pdf`, `dabir glyphs`): every glyph a PDF draws, with its font, code,
   glyph id, outline key, position, ink box, visibility and the PDF's ToUnicode text. Damaged files
-  are repaired with qpdf and read again.
+  are repaired with qpdf and read again. Glyphs wholly outside the clipping path are not visible, and
+  stay out of the text.
 - **Font identification** (`identify_fonts`, `dabir fonts`): each embedded font matched by its glyph
   shapes against the bank: `identified`, `partial` or `unidentified`.
 - **Glyphs mapped by hand** (`mapping=`, `--map FILE`, `dabir.mapping.Mapping`): a CSV of outline key

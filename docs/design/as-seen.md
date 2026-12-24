@@ -103,6 +103,13 @@ prints a page, `--out DIR` writes the tables as Parquet.
 
 - **Space.** Coordinates are page space as displayed: `/Rotate` applied, origin lower left, y up. The
   crop box is moved into that space before the visibility test (playa reports boxes unrotated).
+- **Clipping.** playa reads past `W` and `W*`, so Dabir keeps the clip itself, as the bounding box of
+  each clipping path (and each form's `/BBox`) intersected with the one in force. A glyph whose ink box
+  is wholly outside is not visible. The true clip lies inside its box, so this never hides a glyph that
+  shows; it misses one hidden only by a slanted or curved clip, or by text used as a clip (render modes
+  4 to 7). Found on 1403, page 62: a table cell draws two digits far outside its own clip, over the
+  footer. The same stray digits were in 1399, 1401 and 1402. A visible glyph is never the duplicate of a
+  hidden one: 1401 and 1402 draw some text twice, under two clips.
 - **Code to glyph id.** Type0: `CIDToGIDMap` (read once per font; playa re-parses a map stream on
   every access, which made 1403 take 271 s instead of 4 s). Simple TrueType: `/Encoding` names, then
   the (3,0) cmap at `code` or `0xF000 + code` (1382's `TTE…` fonts), then (1,0), then (3,1).

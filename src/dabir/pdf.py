@@ -34,6 +34,8 @@ from fontTools.cffLib import CFFFontSet
 from fontTools.pens.basePen import NullPen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
+from playa.content import TextObject, XObjectObject
+from playa.parser import KWD
 
 from .outline import UNITS, outline_key
 
@@ -107,7 +109,8 @@ GLYPH_SCHEMA = {
     "ink_y0": pl.Float64,
     "ink_x1": pl.Float64,
     "ink_y1": pl.Float64,
-    "visible": pl.Boolean,  # false for render modes 3 and 7 (invisible) and outside the crop box
+    # false for render modes 3 and 7 (invisible), outside the crop box and wholly outside the clipping path
+    "visible": pl.Boolean,
     "render_mode": pl.Int8,  # the PDF text render mode, 0 to 7
     "fill_white": pl.Boolean,  # drawn in white (recorded; does not make the glyph invisible)
     "duplicate_of": pl.Int32,  # seq of the glyph this one repeats, if any
@@ -304,6 +307,93 @@ def _is_white(color: Any) -> bool:
 def _transform(m: tuple[float, ...], x: float, y: float) -> tuple[float, float]:
     a, b, c, d, e, f = m
     return a * x + c * y + e, b * x + d * y + f
+
+
+# --- clipping ------------------------------------------------------------------------------
+
+Box = tuple[float, float, float, float]
+
+
+def _box_of(points: Iterable[tuple[float, float]]) -> Box:
+    pts = list(points)
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _narrow_clip(gstate: Any, box: Box) -> None:
+    """Intersect the graphics state's clip box with `box`. An empty result has x0 > x1 or y0 > y1."""
+    old = gstate.clipping_path
+    if old is not None:
+        box = (max(old[0], box[0]), max(old[1], box[1]), min(old[2], box[2]), min(old[3], box[3]))
+    gstate.clipping_path = box
+
+
+def _track_clip(interp: Any) -> Any:
+    """Make a playa interpreter keep the clipping path, which playa reads past (W and W* do nothing).
+
+    The graphics state's unused `clipping_path` gets the clip's bounding box in page space; playa then
+    saves and restores it with q and Q and hands it to form XObjects, like the rest of the state."""
+
+    def clip() -> None:
+        ctm = interp.ctm
+        pts = [_transform(ctm, *p) for seg in interp.curpath for p in seg.points]
+        if pts:
+            _narrow_clip(interp.graphicstate, _box_of(pts))
+
+    interp._dispatch[KWD(b"W")] = interp._dispatch[KWD(b"W*")] = (clip, 0)
+    return interp
+
+
+def _glyphs(page: Any) -> Iterator[Any]:
+    """The page's glyphs, as playa's `page.glyphs` gives them (form XObjects included), each with the
+    clip in force in `gstate.clipping_path`: a box in page space, or None. A form's /BBox clips too."""
+    wanted = {XObjectObject, TextObject}
+
+    def walk(interp: Any, parents: frozenset[int]) -> Iterator[Any]:
+        for obj in _track_clip(interp):
+            if not isinstance(obj, XObjectObject):
+                yield from obj
+                continue
+            stream_id = obj.stream.objid or 0
+            if stream_id in parents:  # a form that draws itself
+                continue
+            inner = obj.interp(filter_classes=wanted)
+            try:
+                x0, y0, x1, y1 = (float(playa.resolve(v)) for v in playa.resolve(obj.stream["BBox"]))
+            except (KeyError, TypeError, ValueError):
+                pass  # no usable /BBox: nothing to clip to
+            else:
+                corners = [_transform(obj.ctm, x, y) for x in (x0, x1) for y in (y0, y1)]
+                _narrow_clip(inner.graphicstate, _box_of(corners))
+            yield from walk(inner, parents | {stream_id})
+
+    yield from walk(page.interp(filter_classes=wanted), frozenset())
+
+
+def _clipped_away(glyph: Any, ink: Box | None, outline: str, advance: int | None) -> bool:
+    """Whether the clipping path hides the whole glyph.
+
+    Only the clip's bounding box is known. The clip lies inside it, so a glyph wholly outside the box is
+    certainly not seen; one that only a curved or slanted clip hides is still called visible, and so is
+    a glyph with any part inside."""
+    clip = glyph.gstate.clipping_path
+    if clip is None:
+        return False
+    x0, y0, x1, y1 = clip
+    if x0 > x1 or y0 > y1:  # clips that do not meet: nothing is drawn
+        return True
+    if ink is None:
+        if type(glyph.font).__name__ == "Type3Font":  # drawn by its own procedure, at any size
+            return False
+        # no ink box: a blank glyph's place on the line, or, for an outline we cannot read, a box
+        # larger than any glyph should be (in em)
+        bx0, by0, bx1, by1 = (0, -0.25, (advance or 0) / UNITS, 1) if outline == "blank" else (-1, -1, 3, 2)
+        ink = _box_of(_transform(glyph.matrix, x, y) for x in (bx0, bx1) for y in (by0, by1))
+    pad = 0.0
+    if glyph.gstate.render_mode in (1, 2, 5, 6):  # stroked: the line reaches past the outline
+        a, b, c, d, _, _ = glyph.ctm
+        pad = glyph.gstate.linewidth * max(abs(a) + abs(c), abs(b) + abs(d))
+    return ink[2] + pad < x0 or ink[0] - pad > x1 or ink[3] + pad < y0 or ink[1] - pad > y1
 
 
 @dataclass
@@ -622,8 +712,10 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
             }
         )
         rule_rows += [{"page": pi, **r} for r in _rules(page)]
-        recent: dict[tuple[Any, ...], tuple[int, float, float]] = {}  # bucket -> seq, origin
-        for seq, g in enumerate(page.glyphs):
+        # bucket -> seq, origin; of visible and hidden glyphs apart, so that a glyph that is seen is
+        # never dropped as the copy of one that is not (the same text drawn under two clips)
+        recent: dict[tuple[Any, ...], tuple[int, float, float]] = {}
+        for seq, g in enumerate(_glyphs(page)):
             font = g.font
             fid = id(font)
             if fid not in font_num:
@@ -709,15 +801,20 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
             mode = int(getattr(gs, "render_mode", 0) or 0)
             ox, oy = (float(v) for v in g.origin)
             inside = x0c - 1 <= ox <= x1c + 1 and y0c - 1 <= oy <= y1c + 1
+            visible = (
+                mode not in (3, 7)
+                and inside
+                and not _clipped_away(g, ink if bounds is not None else None, outline, advance)
+            )
             size = float(g.size)
             tol = max(size * DUPLICATE_EM, 0.01)
             # the grid's spacing follows the size, so the size is part of the key: two glyphs of
             # different sizes far apart could otherwise fall in buckets with the same numbers
-            bucket = (font_num[fid], gid, code, round(size, 3), round(ox / tol), round(oy / tol))
+            bucket = (font_num[fid], gid, code, round(size, 3), visible, round(ox / tol), round(oy / tol))
             dup = None
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
-                    b = (*bucket[:4], bucket[4] + dx, bucket[5] + dy)
+                    b = (*bucket[:5], bucket[5] + dx, bucket[6] + dy)
                     hit = recent.get(b)
                     if hit is not None and abs(hit[1] - ox) <= tol and abs(hit[2] - oy) <= tol:
                         dup = hit[0]
@@ -746,7 +843,7 @@ def _collect(path: Path, pdf: Any, wanted: set[int] | None) -> Document:
                     "ink_y0": ink[1],
                     "ink_x1": ink[2],
                     "ink_y1": ink[3],
-                    "visible": mode not in (3, 7) and inside,
+                    "visible": visible,
                     "render_mode": mode,
                     "fill_white": _is_white(getattr(gs, "ncolor", None)),
                     "duplicate_of": dup,

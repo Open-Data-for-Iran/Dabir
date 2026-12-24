@@ -29,7 +29,7 @@ One row per glyph drawn, in content-stream order. In `read_pdf(...).glyphs`; `gl
 | `ink_y0` | Float64 | as `ink_x0` |
 | `ink_x1` | Float64 | as `ink_x0` |
 | `ink_y1` | Float64 | as `ink_x0` |
-| `visible` | Boolean | false for render modes 3 and 7 (invisible) and outside the crop box |
+| `visible` | Boolean | false for render modes 3 and 7 (invisible), outside the crop box and wholly outside the clipping path |
 | `render_mode` | Int8 | the PDF text render mode, 0 to 7 |
 | `fill_white` | Boolean | drawn in white (recorded; does not make the glyph invisible) |
 | `duplicate_of` | Int32 | seq of the glyph this one repeats, if any |
