@@ -182,7 +182,7 @@ Character columns:
 | Column | Type | Meaning |
 |---|---|---|
 | `candidates` | List(String) | every character the bank glyph can stand for, as base letters |
-| `form` | String | isolated, initial, medial or final, when the bank knows exactly one |
+| `form` | String | isolated, initial, medial or final, when the bank (or, for a tounicode character, the PDF's map) names exactly one |
 | `char` | String | the character a reader sees |
 | `char_status` | String | shape, manual, proposed, glyph-name, tounicode, unverified or blank |
 | `rule` | String | for proposed and manual: why this character; for shape, a mapping that disagrees |

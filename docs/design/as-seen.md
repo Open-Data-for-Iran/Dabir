@@ -406,6 +406,16 @@ A **narrow gap** (pen gap between 0.05 s and 0.5 s at such a boundary: a narrow 
 in a tiny size) is output as ZWNJ and the gap is recorded on the word boundary, so the render check
 (§9) treats it as a known deviation.
 
+**As built (2026-12-24): forms from ToUnicode.** Where a character is itself read from ToUnicode
+(`tounicode`: no bank font, name or mapping), its form now comes from there too. The map must say so:
+a presentation form names its own form, and a plain letter counts as isolated only when the same map
+names a joined form of that letter and gives the plain one to a single glyph. The next letter must not
+be named medial or final. For joins (§7.3), it must be named one of them. Unverified characters get no form.
+The case is the 1403 budget law, set in Sahel, whose map names ﻫ, ﻬ and ﻪ but the isolated heh as ه.
+Measured on 46 PDFs (15 budget volumes, 24 HIES questionnaires, the 7 corpus extracts): the two copies
+of that law gain 1,913 half spaces each and change in nothing else; the text of the other 44 is
+unchanged. A map that names plain letters only still gives no half spaces.
+
 ### 7.3 Joins
 
 Joined letters are confirmed by their forms (B initial or medial, A medial or final). A pair whose

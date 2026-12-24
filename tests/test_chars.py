@@ -171,6 +171,28 @@ def test_standard_glyph_names_from_the_adobe_glyph_list():
     assert name_to_text("quoteright") == ("’", "")
 
 
+def test_a_plain_letter_means_isolated_only_beside_its_joined_forms():
+    from dabir.chars import isolated_letters, map_form
+
+    rows = [
+        (1, 1, "ه"),
+        (1, 2, "\ufeeb"),  # font 1 names the initial heh, so its plain heh is the isolated one
+        (1, 3, "م"),  # no other form of meem: nothing is known
+        (1, 4, "ب"),
+        (1, 5, "ب"),
+        (1, 6, "\ufe91"),  # two glyphs are plain beh: one may be a joined form
+        (2, 1, "ه"),  # font 2 has plain letters only
+    ]
+    maps = pl.DataFrame(
+        [(f, g, g, t) for f, g, t in rows], schema=["font", "code", "gid", "tounicode"], orient="row"
+    )
+    isolated = isolated_letters(maps)
+    assert isolated == {(1, "ه")}
+    assert map_form(1, "ه", isolated) == "isolated" and map_form(2, "ه", isolated) == ""
+    assert map_form(1, "\ufeea", isolated) == "final" and map_form(1, "\ufefc", isolated) == "final"
+    assert map_form(1, "۱", isolated) == "" and map_form(1, "", isolated) == ""
+
+
 def test_tounicode_check_values():
     from dabir.chars import tounicode_check
 

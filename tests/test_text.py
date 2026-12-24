@@ -7,6 +7,7 @@ import pytest
 from fontmaker import make_font, square
 from pdfmaker import PDF, page_pdf, type0_font
 
+import dabir
 from dabir.bank import Bank, build
 from dabir.chars import glyph_chars
 from dabir.cli import main
@@ -193,6 +194,116 @@ def test_text_command(lines, capsys):
     root, _ = lines
     assert main(["text", str(root / "doc.pdf"), "--bank", str(root)]) == 0
     assert "ب ها" in capsys.readouterr().out
+
+
+# letters of a font no bank holds, whose glyph names say nothing: only the PDF's ToUnicode names them,
+# as Sahel's does, with presentation forms for joined shapes and the plain letter for the isolated one
+MAPPED = {
+    "heh": "\u0647",
+    "hehIni": "\ufeeb",
+    "hehMed": "\ufeec",
+    "hehFin": "\ufeea",
+    "alef": "\u0627",
+    "alefFin": "\ufe8e",
+    "dal": "\u062f",
+    "dalFin": "\ufeaa",
+    "reh": "\u0631",
+    "waw": "\u0648",
+    "yehFin": "\ufbfd",
+    "sheenIni": "\ufeb7",
+    "tahIni": "\ufec3",
+    "one": "\u06f1",
+    "comma": "\u060c",
+    "paren": "(",
+    "hamza": "\u0621",
+}
+
+
+def mapped_line(tmp_path, names, gaps=None, tounicode=MAPPED):
+    """The text of one line: glyphs named in reading order, set right to left with no gap between them
+    but `gaps` (index of the glyph before the gap -> points)."""
+    (tmp_path / "fonts" / "s").mkdir(parents=True)
+    make_font({"a": [square(0, 0, 50)]}, family="Other").save(tmp_path / "fonts" / "s" / "other.ttf")
+    build(tmp_path / "fonts", tmp_path)
+    order = list(MAPPED)
+    # glyph names that decode to nothing: "noname00"...
+    shapes = {f"noname{i:02}": [square(100, 0, 110 + 20 * i)] for i in range(len(order))}
+    font = make_font(shapes, advances=dict.fromkeys(shapes, 500), family="Mapped")
+    pdf = PDF()
+    codes = {order.index(n) + 1: t for n, t in tounicode.items()}
+    content, x = b"", 500.0
+    for i, n in enumerate(names):
+        x -= 5
+        content += b"BT /F1 10 Tf 1 0 0 1 %s 700 Tm <%04X> Tj ET\n" % (str(x).encode(), order.index(n) + 1)
+        x -= (gaps or {}).get(i, 0)
+    path = tmp_path / "doc.pdf"
+    path.write_bytes(page_pdf({"F1": type0_font(pdf, font, name=b"Mapped", tounicode=codes)}, content, pdf))
+    bank = Bank(tmp_path)
+    doc = read_pdf(path)
+    fonts = identify_fonts(doc, bank)
+    chars = glyph_chars(doc, bank, fonts)
+    assert set(chars["char_status"]) == {"tounicode"}
+    return page_lines(doc, bank, fonts, chars).lines["text"].to_list()
+
+
+@pytest.mark.parametrize(
+    ("names", "text"),
+    [
+        (["hehIni", "hehFin", "hehIni", "alefFin"], f"هه{ZWNJ}ها"),  # final, then initial: سه‌ماهه
+        (["heh", "hehIni", "alefFin"], f"ه{ZWNJ}ها"),  # isolated, named by the plain letter: دستگاه‌های
+        (["hehIni", "yehFin", "sheenIni", "hehFin"], f"هی{ZWNJ}شه"),  # می‌شود
+        (["hehIni", "hehFin", "alef"], f"هه{ZWNJ}ا"),  # then an isolated letter: خانه‌ای
+        (["hehIni", "hehMed", "hehFin"], "ههه"),  # joined throughout
+    ],
+)
+def test_half_space_from_the_forms_tounicode_names(tmp_path, names, text):
+    assert mapped_line(tmp_path, names) == [text]
+
+
+@pytest.mark.parametrize("letter", ["alef", "dal", "reh", "waw", "alefFin", "dalFin", "hamza"])
+def test_no_half_space_after_a_letter_that_never_joins(tmp_path, letter):
+    [text] = mapped_line(tmp_path, ["hehIni", "hehFin", "comma", letter, "hehIni", "hehFin"])
+    assert ZWNJ not in text
+
+
+@pytest.mark.parametrize("other", ["one", "comma", "paren"])
+def test_no_half_space_beside_a_digit_or_punctuation(tmp_path, other):
+    [text] = mapped_line(tmp_path, ["hehIni", "hehFin", other, "hehIni", "hehFin"])
+    assert ZWNJ not in text and " " not in text
+
+
+def test_a_word_gap_after_a_final_form_is_a_space(tmp_path):
+    assert mapped_line(tmp_path, ["hehIni", "hehFin", "hehIni", "alefFin"], {1: 2.5}) == ["هه ها"]
+
+
+def test_a_gap_inside_a_joined_word_is_justification(tmp_path):
+    assert mapped_line(tmp_path, ["hehIni", "alefFin"], {0: 2.5}) == ["ها"]
+
+
+def test_a_word_gap_is_kept_where_the_named_forms_contradict_each_other(tmp_path):
+    # tah is drawn alike in every form in many fonts, so its map may name the wrong one
+    assert mapped_line(tmp_path, ["tahIni", "hehIni", "alefFin"], {0: 2.5}) == ["ط ها"]
+
+
+def test_named_forms_that_contradict_each_other_give_no_half_space(tmp_path):
+    assert mapped_line(tmp_path, ["hehFin", "hehFin"]) == ["هه"]
+
+
+def test_a_map_of_plain_letters_says_nothing_about_forms(tmp_path):
+    plain = {"heh": "ه", "alef": "ا", "dal": "د"}
+    assert mapped_line(tmp_path, ["heh", "alef", "heh", "dal"], tounicode=plain) == ["هاهد"]
+
+
+@pytest.mark.corpus
+def test_the_1403_law_reads_with_its_half_spaces():
+    path = Path(
+        "C:/Users/amino/Work/Budget/data/pdf/03_ghanoun-boodjeh-1403-madeh-vahdeh-va-jadavel-kollan.pdf"
+    )
+    if not path.exists():
+        pytest.skip("the 1403 budget law not present")
+    text = dabir.read(path, pages=[24]).page_text(24)
+    for word in ("دستگاه‌های", "می‌شود", "سه‌ماهه"):
+        assert word in text and word.replace(ZWNJ, "") not in text
 
 
 @pytest.mark.corpus

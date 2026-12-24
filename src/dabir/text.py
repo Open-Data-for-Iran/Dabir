@@ -18,7 +18,8 @@ the way the page looks.
   tatweel before a final or medial form) never ends a word: the gap after it is justification.
 - **Half spaces.** A ZWNJ is written where the gap is under half a space, the glyph read first is a
   dual-joining letter drawn in a final or isolated form (it could have joined and did not), and the
-  next is a letter. A visible narrow gap there is recorded (`narrow`).
+  next is a letter. A form known only from the PDF's ToUnicode map is weaker evidence: the next
+  letter must not be named medial or final. A visible narrow gap there is recorded (`narrow`).
 - **Order.** Visual order is left to right by position. A line is right to left when its Persian and
   Arabic letters outnumber its Latin ones. The logical text is the order that the Unicode bidi
   algorithm lays out as the visual one (`visual_to_logical`): Latin words and numbers run left to
@@ -616,17 +617,21 @@ def _segment_row(
 def _joins(first: dict[str, Any], second: dict[str, Any]) -> bool:
     """Whether `first` (read first) is drawn joined to `second`: an Arabic letter in its initial or
     medial form before another Arabic glyph, or a tatweel before a letter in its final or medial
-    form (a tatweel after a number is a dash, and the letter after it starts a word)."""
+    form (a tatweel after a number is a dash, and the letter after it starts a word). Where the form
+    of `first` is only the PDF's word (`tounicode`), `second` must be named medial or final too."""
     if _bidi(second["char"] or "") != "R":
         return False
     if first["form"] in ("initial", "medial"):
-        return True
+        return first["char_status"] != "tounicode" or second["form"] in ("medial", "final")
     return first["char"] == "ـ" and second["form"] in ("final", "medial")
 
 
 def _half_space(first: dict[str, Any], second: dict[str, Any]) -> bool:
     """Whether a ZWNJ stands between `first` (read first) and `second`: `first` is a dual-joining
-    letter drawn in a final or isolated form, and `second` is a letter."""
+    letter drawn in a final or isolated form, and `second` is a letter. Where the form of `first` is
+    only the PDF's word (`tounicode`), a `second` named medial or final contradicts it: no ZWNJ."""
+    if first["char_status"] == "tounicode" and second["form"] in ("medial", "final"):
+        return False
     return (
         first["form"] in ("final", "isolated")
         and _dual_joining(first["char"] or "")

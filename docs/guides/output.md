@@ -34,7 +34,7 @@ character Dabir reads added.
 | `char` | the character a reader sees |
 | `char_status` | how it was decided: see below |
 | `candidates` | every character the bank glyph can stand for |
-| `form` | its letter form (`isolated`, `initial`, `medial`, `final`) when the bank knows exactly one |
+| `form` | its letter form (`isolated`, `initial`, `medial`, `final`) when the bank knows exactly one; for a `tounicode` character, the form the PDF's map names |
 | `rule` | for `proposed` and `manual`, the reason for the choice; for `shape`, a mapping that disagrees |
 | `tounicode` | what the PDF's ToUnicode map says, kept as evidence only |
 | `tounicode_check` | `agrees`, `variant` (the same letter or digit in another form), `wrong` (a font says the glyph is something else), `differs` (only the glyph's name disagrees with it) or `missing` |

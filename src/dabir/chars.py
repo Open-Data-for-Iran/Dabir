@@ -4,7 +4,8 @@
 
 - `candidates`: every character the matched bank glyph can stand for (its cmap entries and GSUB
   origins, presentation forms as base letters);
-- `form`: its letter form, when the bank knows exactly one (isolated, initial, medial, final);
+- `form`: its letter form, when the bank knows exactly one (isolated, initial, medial, final); for a
+  `tounicode` character, the form the PDF's map names (`map_form`);
 - `char`: the as-seen character; `char_status` says how it was decided:
 
   | status | meaning |
@@ -38,7 +39,7 @@ from typing import Any
 
 import polars as pl
 
-from .bank import Bank
+from .bank import Bank, code_origin
 from .glyphnames import name_to_text
 from .identify import bank_candidates, bank_glyphs
 from .mapping import Mapping
@@ -50,7 +51,9 @@ PERSIAN_FOR = {"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ۀ", "ہ": "ه"}
 
 CHAR_COLUMNS = {
     "candidates": pl.List(pl.String),  # every character the bank glyph can stand for, as base letters
-    "form": pl.String,  # isolated, initial, medial or final, when the bank knows exactly one
+    # isolated, initial, medial or final, when the bank (or, for a tounicode character, the PDF's map)
+    # names exactly one
+    "form": pl.String,
     "char": pl.String,  # the character a reader sees
     "char_status": pl.String,  # shape, manual, proposed, glyph-name, tounicode, unverified or blank
     "rule": pl.String,  # for proposed and manual: why this character; for shape, a mapping that disagrees
@@ -65,6 +68,35 @@ def base_text(text: str) -> str:
         unicodedata.normalize("NFKC", c) if 0xFB50 <= ord(c) <= 0xFDFF or 0xFE70 <= ord(c) <= 0xFEFF else c
         for c in text
     )
+
+
+def _letter_form(text: str) -> tuple[str, str]:
+    """(base letters, letter form) of a ToUnicode text; the form is "" unless it is one presentation form."""
+    return base_text(text), code_origin(ord(text)).form if len(text) == 1 else ""
+
+
+def isolated_letters(maps: pl.DataFrame) -> set[tuple[int, str]]:
+    """(font, letter) pairs whose plain code point in the font's ToUnicode map means the isolated form.
+
+    A font often has no code point of its own for an isolated glyph but the letter's: its map names ﻫ, ﻬ
+    and ﻪ as presentation forms and the isolated heh as plain ه. So where a map names a letter's joined
+    forms (initial, medial or final) and gives the plain letter to one glyph only, that glyph is the
+    isolated one. A map with plain letters alone says nothing about forms."""
+    plain: dict[tuple[int, str], set[int]] = {}
+    joined: set[tuple[int, str]] = set()
+    for font, code, gid, text in maps.select("font", "code", "gid", "tounicode").iter_rows():
+        letter, form = _letter_form(text or "")
+        if form in ("initial", "medial", "final"):
+            joined.add((font, letter))
+        elif letter and letter == text:
+            plain.setdefault((font, letter), set()).add(code if gid is None else gid)
+    return {k for k, glyphs in plain.items() if len(glyphs) == 1 and k in joined}
+
+
+def map_form(font: int, text: str, isolated: set[tuple[int, str]]) -> str:
+    """The letter form a font's ToUnicode text names: that of a presentation form, "isolated" for a plain
+    letter in `isolated` (`isolated_letters`), else ""."""
+    return _letter_form(text)[1] or ("isolated" if (font, text) in isolated else "")
 
 
 def same_reading(a: str, b: str) -> bool:
@@ -156,6 +188,7 @@ def glyph_chars(
         if prog is not None:
             names[f["font"]] = prog.names
     trusted = _trusted_fonts(g, report)
+    isolated = isolated_letters(doc.maps)
 
     proposals: dict[tuple[tuple[str, str], ...], tuple[str, str]] = {}
     out: list[dict[str, Any]] = []
@@ -212,6 +245,8 @@ def glyph_chars(
             else:
                 row["char"] = tu
                 row["char_status"] = "tounicode" if r["font"] in trusted and tu.strip() else "unverified"
+                if row["char_status"] == "tounicode":  # the reduction to base letters loses the form
+                    row["form"] = map_form(r["font"], r["tounicode"], isolated)
         out.append(row)
     chars = pl.DataFrame(out, schema={"_row": pl.UInt32, **CHAR_COLUMNS}, orient="row")
     return (

@@ -23,7 +23,8 @@ No bank glyph matched, so the PDF's own word is taken, from the more reliable so
 decodes to a character. Names are hints: one font calls ﺂ `Hcircumflex`.
 
 **`tounicode`**: the PDF's ToUnicode map, from a font whose map font triage found `sound` or
-`unchecked` (below).
+`unchecked` (below). Where the map names letter forms (ﻫ, ﻪ), they also show where a half space
+stands; a map of plain letters does not, and half spaces in such text are not found.
 
 ## Not verified
 
