@@ -1,7 +1,6 @@
-from pathlib import Path
-
 import polars as pl
 import pytest
+from corpusfiles import BANK, HIES
 from fontmaker import make_font, square
 from pdfmaker import PDF, page_pdf, type0_font, unembedded_font
 
@@ -9,9 +8,6 @@ from dabir.bank import Bank, build
 from dabir.cli import main
 from dabir.identify import bank_glyphs, format_fonts, identify_fonts
 from dabir.pdf import read_pdf
-
-HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
-BANK = Path(__file__).resolve().parents[1] / "bank"
 
 
 def banked_font(family="Banked"):

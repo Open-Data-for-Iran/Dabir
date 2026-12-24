@@ -15,10 +15,14 @@ pytestmark = pytest.mark.corpus
 
 def page(name: str, number: int = 0) -> str:
     """A page's text, line by line, with Latin digits."""
+    return as_read(name, number).translate(LATIN)
+
+
+def as_read(name: str, number: int = 0) -> str:
     path = CORPUS / f"{name}.pdf"
     if not path.exists():
         pytest.skip(f"{path.name} not present")
-    return dabir.read(path, pages=[number]).page_text(number, lines=True).translate(LATIN)
+    return dabir.read(path, pages=[number]).page_text(number, lines=True)
 
 
 @pytest.mark.parametrize(("name", "count"), [("budget-1405-law", 6), ("budget-1404-annex3", 5)])
@@ -56,3 +60,10 @@ def test_dot_leaders_do_not_join_a_year_and_a_page_number():
     text = page("budget-1405-support2")
     assert re.search(r"بودجه سال 1405\.{4,} ?26", text)
     assert not re.search(r"\.{4,} ?1405", text)
+
+
+@pytest.mark.parametrize("name", ["budget-1403-law-contents", "budget-1404-annex3", "budget-1405-law"])
+def test_no_number_mixes_persian_and_latin_digits(name):
+    numbers = re.findall(r"\d+", as_read(name))
+    assert any(re.search("[۰-۹]", n) for n in numbers)
+    assert [n for n in numbers if re.search("[0-9]", n) and re.search("[۰-۹]", n)] == []

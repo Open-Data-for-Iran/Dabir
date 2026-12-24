@@ -14,6 +14,9 @@ for a glyph a font maps to several characters (4, ٤ and ۴ on one glyph), or on
 
 **`proposed`**: several candidates, and the choice is a rule's, not a person's. The `rule` column
 says which rule. This is a guess, if usually a good one; a mapping turns it into `manual`.
+A digit can be `proposed` without candidates: a PDF may embed a build of an identified font whose zero
+is drawn a little otherwise than the bank's, so only its name, `zero`, is left. Where the identified
+font draws a Persian digit under that name, Dabir reads ۰, not 0.
 
 ## Taken from the PDF
 

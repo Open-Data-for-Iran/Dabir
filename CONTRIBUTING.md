@@ -37,9 +37,15 @@ The last one fails when the code no longer matches the generated reference pages
 ### Tests that need the corpus
 
 Tests marked `corpus` read the HIES questionnaires and the bank, and skip themselves when either is
-missing. They look for the questionnaires at a fixed path, `C:/Users/amino/Work/HIESIR-Codebook/data/pdf`
-(the `HIES` constant in each test file), so on any other machine they skip. To run only the tests that
-need nothing outside the repository:
+missing; the end of the run then says how many were skipped and where the files were looked for. The
+questionnaires are looked for in `HIESIR-Codebook/data/pdf` beside this repository or beside any folder
+above it (`tests/corpusfiles.py`). If yours are elsewhere, name the folder:
+
+```powershell
+$env:DABIR_HIES = "D:/questionnaires"
+```
+
+To run only the tests that need nothing outside the repository:
 
 ```powershell
 uv run pytest -m "not corpus"

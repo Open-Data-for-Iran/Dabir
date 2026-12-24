@@ -4,6 +4,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from corpusfiles import BANK, HIES
 from fontmaker import make_font, square
 from pdfmaker import PDF, page_pdf, type0_font
 
@@ -14,9 +15,6 @@ from dabir.cli import main
 from dabir.identify import identify_fonts
 from dabir.pdf import read_pdf
 from dabir.text import NUMBER_SEPARATORS, ZWNJ, Token, page_lines, visual_to_logical
-
-HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
-BANK = Path(__file__).resolve().parents[1] / "bank"
 
 
 def logical(visual: str, rtl: bool = True) -> str:

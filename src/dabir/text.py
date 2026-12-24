@@ -16,6 +16,9 @@ the way the page looks.
   a code and the text beside it in the next column stay apart. Space glyphs only add to the gap, so
   runs of them become one space. A letter drawn joined to the next (initial or medial form, or a
   tatweel before a final or medial form) never ends a word: the gap after it is justification.
+- **Marks** (short vowels, tashdid, tanwin) sit on a letter and are no neighbours of their own: gaps
+  are measured between the letters, and each mark then goes to the letter it sits on, also when it
+  is raised beyond `BASELINE_EM` (up to `MARK_RISE_EM`).
 - **Half spaces.** A ZWNJ is written where the gap is under half a space, the glyph read first is a
   dual-joining letter drawn in a final or isolated form (it could have joined and did not), and the
   next is a letter. A form known only from the PDF's glyph names or ToUnicode map is weaker evidence: the next
@@ -45,6 +48,7 @@ from .bank import Bank
 from .pdf import Document
 
 BASELINE_EM = 0.25  # glyphs whose baselines differ by less than this (in em) share a line
+MARK_RISE_EM = 0.6  # a combining mark joins the line of a letter it sits on when raised or lowered by less
 SPACE_SHARE = 0.5  # a gap of at least this share of the font's space width is a word break
 BORDER_EM = 0.3  # a rule splits a line when it crosses the line this high above the baseline (em)
 SEGMENT_SPACES = 4.0  # a gap of more than this many spaces splits the line into segments
@@ -422,8 +426,15 @@ def _group_lines(pg: pl.DataFrame) -> list[dict[str, Any]]:
             r["_x"] = r["origin_x"] * c + r["origin_y"] * s
             r["_y"] = -r["origin_x"] * s + r["origin_y"] * c
         rows.sort(key=lambda r: -r["_y"])
+        marks = [r for r in rows if _is_mark(r["char"] or "")]
+        letters = [r for r in rows if not _is_mark(r["char"] or "")]
+        placed = _marks_by_letter(marks, letters, angle)
+        on_letter = {id(m) for m, _ in placed}
+        first = len(out)
         current: list[dict[str, Any]] = []
         for r in rows:
+            if id(r) in on_letter:
+                continue
             if current and abs(r["_y"] - current[0]["_y"]) > BASELINE_EM * max(r["size"], current[0]["size"]):
                 out.append(
                     {
@@ -439,7 +450,42 @@ def _group_lines(pg: pl.DataFrame) -> list[dict[str, Any]]:
             out.append(
                 {"angle": angle, "baseline": current[0]["_y"], "glyphs": current, "count_angle": len(rows)}
             )
+        line_of = {id(r): ln["glyphs"] for ln in out[first:] for r in ln["glyphs"]}
+        for m, letter in placed:
+            line_of[id(letter)].append(m)
     return out
+
+
+def _marks_by_letter(
+    marks: list[dict[str, Any]], letters: list[dict[str, Any]], angle: int
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Each mark that sits on a letter, with that letter: of those whose width covers the mark's ink
+    and whose baseline is within MARK_RISE_EM, the one on the nearest baseline."""
+    out = []
+    for m in marks:
+        cx = _centre(m, angle)
+        on = [
+            (abs(r["_y"] - m["_y"]), abs(cx - r["_x"] - r["displacement"] / 2), i)
+            for i, r in enumerate(letters)
+            if abs(r["_y"] - m["_y"]) <= MARK_RISE_EM * r["size"]
+            and _covers(r, cx)
+            and r["char_status"] != "blank"
+        ]
+        if on:
+            out.append((m, letters[min(on)[2]]))
+    return out
+
+
+def _centre(r: dict[str, Any], angle: int) -> float:
+    """The middle of a glyph along the line: of its ink, or of its width where the ink box (which is
+    in page space) does not say."""
+    if angle == 0 and r["ink_x0"] is not None:
+        return (r["ink_x0"] + r["ink_x1"]) / 2
+    return r["_x"] + r["displacement"] / 2
+
+
+def _covers(r: dict[str, Any], x: float) -> bool:
+    return r["_x"] - 0.01 <= x <= r["_x"] + r["displacement"] + 0.01
 
 
 def _borders(rules: pl.DataFrame, angle: int) -> list[tuple[float, float, float]]:
@@ -479,13 +525,20 @@ def _line_text(
     rtl = sum(_bidi(t) == "R" for t in letters) >= max(1, sum(_bidi(t) == "L" for t in letters))
     segments: list[list[Token]] = [[]]
     seg_glyphs: list[list[dict[str, Any]]] = [[]]
+    inked = [r for r in glyphs if r["char_status"] != "blank" and r["char"]]
+    marks = [r for r in inked if _is_mark(r["char"])]
+    if len(marks) == len(inked):
+        marks = []  # marks alone: nothing to sit on
     prev: dict[str, Any] | None = None
-    for r in glyphs:
-        if r["char_status"] == "blank" or not r["char"]:
+    pen = 0.0  # where the previous letter's width ends, or that of a mark with a width after it
+    for r in inked:
+        if marks and _is_mark(r["char"]):
+            if r["displacement"] > 0:
+                pen = max(pen, r["_x"] + r["displacement"])
             continue
         if prev is not None:
             space = space_em.get(prev["font"], DEFAULT_SPACE_EM) * prev["size"]
-            gap = r["_x"] - (prev["_x"] + prev["displacement"])
+            gap = r["_x"] - pen
             if borders and _border_between(prev, r, borders):
                 segments.append([])  # a table's column border runs between them
                 seg_glyphs.append([])
@@ -500,10 +553,9 @@ def _line_text(
                 segments[-1].append(Token(ZWNJ, "zwnj", narrow=gap >= NARROW_SHARE * space))
         segments[-1].append(Token(r["char"], "glyph", r["seq"]))
         seg_glyphs[-1].append(r)
-        prev = r
-    kept = [
-        (_marks_after_bases(t, g, ln["angle"]), g) for t, g in zip(segments, seg_glyphs, strict=True) if t
-    ]
+        prev, pen = r, r["_x"] + r["displacement"]
+    _place_marks(marks, segments, seg_glyphs, ln["angle"])
+    kept = [(t, g) for t, g in zip(segments, seg_glyphs, strict=True) if t]
     logical = [visual_to_logical(t, rtl) for t, _ in kept]
     members = [g for _, g in kept]
     if rtl:
@@ -551,36 +603,26 @@ def _is_mark(text: str) -> bool:
     return bool(text) and all(unicodedata.category(c) in ("Mn", "Me") for c in text)
 
 
-def _marks_after_bases(tokens: list[Token], glyphs: list[dict[str, Any]], angle: int) -> list[Token]:
-    """Visual tokens with every combining mark next to the letter it sits on (the glyph whose width
-    covers the mark's ink): just left of a right-to-left letter, just right of another, so that in
-    logical order the mark follows its letter whatever x its origin has."""
-    rec = {r["seq"]: r for r in glyphs}
-
-    def centre(r: dict[str, Any]) -> float:
-        if angle == 0 and r["ink_x0"] is not None:
-            return (r["ink_x0"] + r["ink_x1"]) / 2
-        return r["_x"] + r["displacement"] / 2
-
-    marks = [t for t in tokens if t.kind == "glyph" and _is_mark(t.text)]
-    if not marks:
-        return tokens
-    out = [t for t in tokens if t not in marks]
+def _place_marks(
+    marks: list[dict[str, Any]],
+    segments: list[list[Token]],
+    seg_glyphs: list[list[dict[str, Any]]],
+    angle: int,
+) -> None:
+    """Put every combining mark into the segment and next to the letter it sits on: the letter whose
+    width covers the mark's ink, else the nearest one. It goes just left of a right-to-left letter and
+    just right of another, so that in logical order the mark follows its letter whatever x its
+    origin has."""
+    letters = [(r, si) for si, seg in enumerate(seg_glyphs) for r in seg]
     for m in marks:
-        cx = centre(rec[m.seq])
-        bases = [
-            (abs(cx - (rec[t.seq]["_x"] + rec[t.seq]["displacement"] / 2)), i)
-            for i, t in enumerate(out)
-            if t.kind == "glyph"
-            and not _is_mark(t.text)
-            and rec[t.seq]["_x"] - 0.01 <= cx <= rec[t.seq]["_x"] + rec[t.seq]["displacement"] + 0.01
-        ]
-        if not bases:  # on no letter: where its origin put it
-            out.insert(tokens.index(m) if tokens.index(m) <= len(out) else len(out), m)
-            continue
-        i = min(bases)[1]
-        out.insert(i if _bidi(out[i].text) == "R" else i + 1, m)
-    return out
+        cx = _centre(m, angle)
+        letter, si = min(
+            letters, key=lambda b: (not _covers(b[0], cx), abs(cx - b[0]["_x"] - b[0]["displacement"] / 2))
+        )
+        i = next(i for i, t in enumerate(segments[si]) if t.seq == letter["seq"])
+        at = i if _bidi(letter["char"]) == "R" else i + 1
+        segments[si].insert(at, Token(m["char"], "glyph", m["seq"]))
+        seg_glyphs[si].append(m)
 
 
 def _box(glyphs: list[dict[str, Any]]) -> tuple[float, float, float, float]:

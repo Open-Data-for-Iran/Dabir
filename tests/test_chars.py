@@ -1,19 +1,15 @@
-from pathlib import Path
-
 import polars as pl
 import pytest
+from corpusfiles import BANK, HIES
 from fontmaker import make_font, square
 from pdfmaker import PDF, page_pdf, type0_font
 
 from dabir.bank import Bank, build
-from dabir.chars import glyph_chars, propose
+from dabir.chars import bare_marks, glyph_chars, propose
 from dabir.cli import main
 from dabir.glyphnames import name_to_text
 from dabir.identify import identify_fonts
 from dabir.pdf import read_pdf
-
-HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
-BANK = Path(__file__).resolve().parents[1] / "bank"
 
 FEATURES = """
 languagesystem arab dflt;
@@ -126,6 +122,38 @@ def test_unbanked_font_falls_back_to_glyph_names(chars):
     named, unnamed = c.filter(pl.col("origin_y") == 600).to_dicts()
     assert (named["char"], named["char_status"]) == ("س", "glyph-name")
     assert unnamed["char_status"] == "unverified"  # no bank glyph, no usable name, no ToUnicode
+
+
+def digit_font(zero_size, zero_codes=(0x30, 0x0660, 0x06F0)):
+    """Twenty letters and a glyph named `zero`, whose drawing and characters vary."""
+    letters = {f"uni{0x0633 + i:04X}": [square(10, 10, 100 + 9 * i)] for i in range(20)}
+    cmap = {0x0633 + i: n for i, n in enumerate(letters)} | dict.fromkeys(zero_codes, "zero")
+    return make_font({**letters, "zero": [square(100, 200, zero_size)]}, cmap=cmap, family="Digits")
+
+
+@pytest.mark.parametrize(
+    ("codes", "char", "status"),
+    [((0x30, 0x0660, 0x06F0), "۰", "proposed"), ((0x30,), "0", "glyph-name")],
+)
+def test_a_digit_the_bank_build_draws_otherwise_follows_the_identified_font(tmp_path, codes, char, status):
+    # the budget laws' B Nazanin and B Mitra draw a zero no bank font has: only its name is left
+    (tmp_path / "fonts" / "s").mkdir(parents=True)
+    digit_font(300, codes).save(tmp_path / "fonts" / "s" / "digits.ttf")
+    build(tmp_path / "fonts", tmp_path)
+    pdf = PDF()
+    font = type0_font(pdf, digit_font(280, codes), name=b"ABCDEE+Digits")
+    path = tmp_path / "doc.pdf"
+    path.write_bytes(page_pdf({"F1": font}, b"BT /F1 10 Tf 1 0 0 1 100 700 Tm <0015> Tj ET", pdf))
+    bank, doc = Bank(tmp_path), read_pdf(path)
+    fonts = identify_fonts(doc, bank)
+    assert fonts["status"].to_list() == ["identified"]
+    (zero,) = glyph_chars(doc, bank, fonts).to_dicts()
+    assert (zero["char"], zero["char_status"]) == (char, status)
+
+
+def test_marks_lose_the_space_of_their_spacing_forms():
+    assert bare_marks(" \u0651") == "\u0651" and bare_marks(" \u0650\u0651") == "\u0650\u0651"
+    assert [bare_marks(t) for t in (" ", " ب", "ب", "")] == [" ", " ب", "ب", ""]
 
 
 def test_chars_command(chars, capsys):

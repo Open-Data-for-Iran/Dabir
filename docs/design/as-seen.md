@@ -318,6 +318,12 @@ The PDF's ToUnicode is recorded next to every character. Where the font is ident
 ToUnicode names a character **outside** the candidates (glyph `four` mapped to ۱), the record is
 flagged `tounicode-wrong`: that is how broken maps are measured, page by page.
 
+**As built (2026-12-25): digits known by name.** The budget laws of 1403 to 1405 embed builds of B
+Nazanin and B Mitra whose zero has an outline no bank font has. Only its name, `zero`, was left, which
+gave `۱۴0۳`. Where the PDF's font is identified and the bank font's glyph of that name also stands for
+the Persian digit, that digit is now taken, as `proposed` (`named_digits`). The render check still fails
+such a line: the bank's zero is not the shape on the page.
+
 ### 6.4 Fallbacks for unidentified fonts
 
 In order: the learnt outline table (today's HIESIR and Mostanad tables, rebuilt with the exact key
@@ -423,6 +429,14 @@ rule above, and the same check on the next letter now holds for every `glyph-nam
 copies of the law gain 584 more half spaces each. 64 other PDFs (13 budget volumes, 44 HIES
 questionnaires, the 7 extracts; every page, every third or every twelfth) read the same. What stays
 joined is printed joined: `دستگاههای` on PDF page 151, with ﻫ and ﻬ.
+
+**As built (2026-12-25): marks.** A combining mark (a short vowel, tashdid, tanwin) is no neighbour for
+a gap. Gaps were measured from the glyph before, mark or not, and a mark's origin lies inside its
+letter's width, so the rest of the letter looked like a space: `مح مّد`. Gaps are now measured between
+letters, and each mark then goes to the letter whose width covers its ink, also when it is raised above
+the line's baseline tolerance (up to `MARK_RISE_EM`), as a tashdid over a lam is. The spacing forms of
+marks (ﱢ) lose the space Unicode writes them with. `tests/test_roundtrip.py` draws words with marks in
+two fonts and reads them back.
 
 ### 7.3 Joins
 

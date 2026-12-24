@@ -1,7 +1,6 @@
-from pathlib import Path
-
 import polars as pl
 import pytest
+from corpusfiles import BANK, HIES
 from fontmaker import make_font, square
 from pdfmaker import PDF, page_pdf, type0_font
 
@@ -11,9 +10,6 @@ from dabir.chars import glyph_chars
 from dabir.identify import identify_fonts
 from dabir.pdf import RULE_SCHEMA, read_pdf
 from dabir.text import SEGMENT_SCHEMA, Lines, page_lines
-
-HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
-BANK = Path(__file__).resolve().parents[1] / "bank"
 
 
 def seg(line, segment, text, baseline, fx0, fx1, size=10.0, direction="rtl"):

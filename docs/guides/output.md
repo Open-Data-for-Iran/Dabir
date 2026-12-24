@@ -49,7 +49,7 @@ character Dabir reads added.
 |---|---|---|
 | `shape` | the bank glyph stands for exactly one character | yes |
 | `manual` | several candidates, or no font covers it: a person's entry in a mapping (`--map`) | yes |
-| `proposed` | several candidates; a rule's choice, not yet confirmed by a person | a guess |
+| `proposed` | several candidates, or a digit known only by its name in an identified font; a rule's choice, not yet confirmed by a person | a guess |
 | `glyph-name` | no bank glyph; the embedded glyph's name decoded | the PDF's word |
 | `tounicode` | no bank glyph or name; ToUnicode, from a font whose map looks sound | the PDF's word |
 | `unverified` | none of the above; ToUnicode's text, unchecked | no |

@@ -35,6 +35,7 @@ Most are first guesses calibrated on the HIES questionnaires ([as-seen.md](../de
 | Constant | Value | Meaning |
 |---|---|---|
 | `BASELINE_EM` | `0.25` | glyphs whose baselines differ by less than this (in em) share a line |
+| `MARK_RISE_EM` | `0.6` | a combining mark joins the line of a letter it sits on when raised or lowered by less |
 | `SPACE_SHARE` | `0.5` | a gap of at least this share of the font's space width is a word break |
 | `BORDER_EM` | `0.3` | a rule splits a line when it crosses the line this high above the baseline (em) |
 | `SEGMENT_SPACES` | `4.0` | a gap of more than this many spaces splits the line into segments |

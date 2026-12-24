@@ -4,6 +4,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from corpusfiles import BANK, HIES
 from pdfmaker import PDF, page_pdf, type0_font
 from shapefont import glyph_ids, shape_font
 
@@ -15,8 +16,6 @@ from dabir.pdf import read_pdf
 from dabir.render import bidi_layout, check_lines, line_checks
 from dabir.text import page_lines
 
-HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
-BANK = Path(__file__).resolve().parents[1] / "bank"
 GID = glyph_ids()
 
 

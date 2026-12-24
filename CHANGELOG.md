@@ -48,6 +48,11 @@ The first version: Persian text read from PDFs by glyph shape, with every charac
 
 ### Fixed
 
+- Persian numbers held a Latin zero (`۱۴0۳` for `۱۴۰۳`, in the budget laws of 1403 to 1405) where a PDF
+  embeds a build of a B font whose zero is drawn otherwise than the bank's. A digit known only by its
+  glyph's name is now the Persian one when the identified font draws it so, with status `proposed`.
+- Short vowels, tashdid and tanwin split words (`مح مّد` for `محمّد`), hid half spaces, and a high tashdid
+  could land on a line of its own. Gaps are now measured between letters, and marks go to their letter.
 - Half spaces were lost in text read from ToUnicode alone (`دستگاههای` for `دستگاه‌های`, in the 1403
   budget law, set in Sahel): the letter forms the map names were dropped with the presentation forms.
   `form` now keeps them for `tounicode` characters, and for `glyph-name` ones whose name gives no

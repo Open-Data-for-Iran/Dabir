@@ -13,7 +13,7 @@
   |---|---|
   | `shape` | the bank glyph stands for exactly one character |
   | `manual` | several candidates, or no bank glyph: a person's entry in a mapping (`mapping.py`) |
-  | `proposed` | several candidates; a rule's proposal, not yet confirmed (`rule` says which) |
+  | `proposed` | several candidates, or a digit known by name (`named_digits`): `rule` says what proposed it |
   | `glyph-name` | no bank glyph or mapping; the embedded glyph's name decoded |
   | `tounicode` | no bank glyph or name; the PDF's ToUnicode, from a font whose map looks sound |
   | `unverified` | none of the above; ToUnicode's text is shown, but nothing checked it |
@@ -124,6 +124,13 @@ def tounicode_check(tu: str, chars: list[str], settled: bool) -> str:
     return "wrong" if settled else "differs"
 
 
+def bare_marks(text: str) -> str:
+    """A spacing form of combining marks (ﹼ, ﱢ) without the space Unicode writes it with: on a page
+    it is the marks alone, and the space would split the word."""
+    rest = text[1:]
+    return rest if text[:1] == " " and rest and all(unicodedata.category(c) == "Mn" for c in rest) else text
+
+
 def _digit(text: str) -> int | None:
     return unicodedata.decimal(text, None) if len(text) == 1 else None
 
@@ -150,6 +157,34 @@ def propose(routes: list[tuple[str, str]]) -> tuple[str, str]:
     if "·" in cands:
         return "·", "middle dot"
     return cands[0], "first candidate (no rule applies)"
+
+
+def named_digits(bank: Bank, fonts: pl.DataFrame) -> dict[tuple[int, str], str]:
+    """(font, glyph name) -> the Persian digit the glyph of that name stands for in the bank font the
+    PDF font was identified as.
+
+    A PDF can embed a build of a font that draws one digit a little otherwise than the build the bank
+    holds, and then only the glyph's name is left. The B fonts call their Persian digits `zero`,
+    `one`…, so the name alone would put a Latin 0 inside ۱۴۰۳. Fonts that draw Latin digits under
+    those names (Vazirmatn) give none."""
+    known = fonts.filter(pl.col("status") == "identified").select(
+        "font", pl.col("bank_font").alias("font_id")
+    )
+    glyphs = (
+        known.join(bank.glyphs.select("font_id", "name", "origins"), on="font_id")
+        .explode("origins")
+        .drop_nulls("origins")
+        .unnest("origins")
+        .filter(pl.col("chars").str.contains(r"^\p{Nd}$"))
+        .group_by("font", "name")
+        .agg(pl.col("chars").unique())
+    )
+    out = {}
+    for font, name, chars in glyphs.iter_rows():
+        persian = [c for c in chars if "۰" <= c <= "۹"]
+        if len(persian) == 1 and len({_digit(c) for c in chars}) == 1:
+            out[(font, name)] = persian[0]
+    return out
 
 
 def glyph_chars(
@@ -190,6 +225,7 @@ def glyph_chars(
             names[f["font"]] = prog.names
     trusted = _trusted_fonts(g, report)
     isolated = isolated_letters(doc.maps)
+    digits = named_digits(bank, fonts)
 
     proposals: dict[tuple[tuple[str, str], ...], tuple[str, str]] = {}
     out: list[dict[str, Any]] = []
@@ -198,8 +234,8 @@ def glyph_chars(
     ).iter_rows(named=True):
         # without a ToUnicode map, the text column is playa's guess from a standard encoding
         tu = base_text(r["tounicode"] or "") if r["_has_map"] else ""
-        tu = tu.replace("�", "")  # the replacement character: the map had nothing
-        cands = r["candidates"]
+        tu = bare_marks(tu.replace("�", ""))  # the replacement character: the map had nothing
+        cands = r["candidates"] and sorted({bare_marks(c) for c in r["candidates"]})
         row: dict[str, Any] = {
             "_row": r["_row"],
             "candidates": cands,
@@ -220,7 +256,7 @@ def glyph_chars(
                 row["rule"] = note or "mapped by hand"
                 row["char_status"] = "manual"
             else:
-                routes = tuple(sorted((c, v) for c, v in r["routes"]))
+                routes = tuple(sorted({(bare_marks(c), v) for c, v in r["routes"]}))
                 if routes not in proposals:
                     proposals[routes] = propose(list(routes))
                 row["char"], row["rule"] = proposals[routes]
@@ -237,10 +273,16 @@ def glyph_chars(
         else:
             decoded = None
             gnames = names.get(r["font"])
-            if gnames is not None and r["gid"] is not None and 0 <= r["gid"] < len(gnames):
-                decoded = name_to_text(gnames[r["gid"]])
-            if decoded and decoded[0].strip():
-                row["char"], row["form"] = decoded
+            name = gnames[r["gid"]] if gnames is not None and 0 <= (r["gid"] or 0) < len(gnames) else ""
+            if name and r["gid"] is not None:
+                decoded = name_to_text(name)
+            persian = digits.get((r["font"], name))
+            if decoded and persian and _digit(decoded[0]) == _digit(persian):
+                row["char"], row["char_status"] = persian, "proposed"
+                row["rule"] = "digit by its name, which the identified font draws as a Persian digit"
+                row["tounicode_check"] = tounicode_check(tu, [persian, decoded[0]], settled=False)
+            elif decoded and decoded[0].strip():
+                row["char"], row["form"] = bare_marks(decoded[0]), decoded[1]
                 row["char_status"] = "glyph-name"
                 row["tounicode_check"] = tounicode_check(tu, [decoded[0]], settled=False)
                 # a name such as uni0647 gives the letter alone; the map may say which form it is

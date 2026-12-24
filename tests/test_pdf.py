@@ -2,6 +2,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from corpusfiles import HIES
 from fontmaker import bowl, make_font, square
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from pdfmaker import PDF, page_pdf, simple_font, type0_font, unembedded_font
@@ -9,8 +10,6 @@ from pdfmaker import PDF, page_pdf, simple_font, type0_font, unembedded_font
 from dabir.bank import font_pairs
 from dabir.outline import outline_key
 from dabir.pdf import read_pdf
-
-HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
 
 
 def sample_font():
