@@ -151,3 +151,15 @@ it. This history moved from `bank/history.md` to `docs/design/history.md`; the f
 font bank](../guides/bank.md); its copy of the Vazirmatn licence, the same file as
 `src/dabir/fonts/vazirmatn/OFL.txt`, was dropped; `sources.csv` stays on the machine that keeps the
 collections.
+
+**Sahel joins the maintainer's bank folder** (2026-12-24; it does not ship with Dabir). Sahel v3.4.0
+(2020-02-21) by Saber Rastikerdar, SIL OFL 1.1, from
+<https://github.com/rastikerdar/sahel-font/releases/tag/v3.4.0> (`sahel-font-v3.4.0.zip`, SHA-256
+`3437606dbc3044289310dde3a9b63decdc7727e10dd01a4889cf5a04dfe070ad`): the 5 static weights, with Latin
+and with Farsi digits (10 files); not the builds without Latin, nor the variable font. The 1403 budget
+law is set in a different build (527 glyphs, not 552): its main text font matches 5 of 191 glyphs, and
+the main bold font none, so it is `partial` at best. Measured on 46 PDFs with the bank folder before
+and after: no character changes. In each copy of the law 23,769 glyphs are now confirmed by shape, and
+7 lines out of some 7,400 lose word spaces, because the space width comes from the partial match (0.273 em)
+and no longer from the PDF's own font (0.269 em), and spaces squeezed to about half of it fall below the threshold.
+The other 44 PDFs read the same.
