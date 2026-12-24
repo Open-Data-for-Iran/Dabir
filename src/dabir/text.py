@@ -21,9 +21,10 @@ the way the page looks.
   next is a letter. A visible narrow gap there is recorded (`narrow`).
 - **Order.** Visual order is left to right by position. A line is right to left when its Persian and
   Arabic letters outnumber its Latin ones. The logical text is the order that the Unicode bidi
-  algorithm lays out as the visual one (`visual_to_logical`), so a renderer draws it the way the
-  page looks: Latin words and numbers run left to right inside RTL text, digits after Persian
-  letters are Arabic numbers (a `-` between two of them does not join them), and brackets at RTL
+  algorithm lays out as the visual one (`visual_to_logical`): Latin words and numbers run left to
+  right inside RTL text. A number with separators inside it (`NUMBER_SEPARATORS`, no spaces) is one
+  number and is written as drawn, `۱۲۳-۴۵۶۷`, although the algorithm by itself would lay its parts
+  out the other way round after Persian letters (`one_number`). Brackets at RTL
   levels are mirrored: the glyph drawn at the right end of an RTL parenthesis looks like ")" and is
   logically "(".
 """
@@ -31,6 +32,7 @@ the way the page looks.
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
@@ -50,7 +52,7 @@ DEFAULT_SPACE_EM = 0.25  # space width when neither the bank nor the PDF gives o
 
 ZWNJ = "‌"
 RIGHT_JOINING = set("اآأإٱدذرزژوؤةۀ")  # letters that never join to the next letter
-NUMBER_SEPARATORS = set(".,/:-+٫٬")  # kept inside a number by the first guess of visual_to_logical
+NUMBER_SEPARATORS = ".,/:-+٫٬‐‑–−_\\*×~#%=|"  # between digits or Latin letters, part of the number
 MAX_BIDI_ROUNDS = 4  # attempts to find the logical order that bidi lays out as the visual one
 MIRROR = str.maketrans("()[]{}<>«»", ")(][}{><»«")
 
@@ -189,14 +191,34 @@ def bidi_layout(text: str, rtl: bool) -> tuple[list[int], list[int]]:
     return out, order
 
 
+# one separator between the parts, or a doubled dash or slash: a row of dots is a contents page's leader
+_NUMBER = re.compile(
+    r"(?=[A-Za-z0-9۰-۹٠-٩{0}]*[0-9۰-۹٠-٩])[A-Za-z0-9۰-۹٠-٩]+(?:(?:--|//|[{0}])[A-Za-z0-9۰-۹٠-٩]+)+".format(
+        re.escape(NUMBER_SEPARATORS)
+    )
+)
+
+
+def one_number(text: str) -> str:
+    """`text` with every number or code that has separators inside it (`۱۲۳-۴۵۶۷`, `FO-۰۱-۱۷`)
+    replaced by as many copies of one digit (or one Latin letter, if it has any), so that the bidi
+    algorithm lays it out as a single number, left to right. Same length as `text`."""
+
+    def unit(m: re.Match[str]) -> str:
+        return ("A" if re.search("[A-Za-z]", m[0]) else m[0][0]) * len(m[0])
+
+    return _NUMBER.sub(unit, text)
+
+
 def _grouped_guess(tokens: list[Token], rtl: bool) -> list[int]:
     """Visual indices in the order a reader expects: in an RTL line, right to left, except that
-    stretches of Latin letters and digits (with separators between digits, and neutrals between two
-    such) keep their left to right order; in an LTR line the same with the roles swapped."""
+    stretches of Latin letters and digits (with the separators inside a number, and neutrals between
+    two Latin words) keep their left to right order; in an LTR line the same with the roles swapped."""
     kinds = [_bidi(t.text) if t.kind == "glyph" else "W" for t in tokens]
-    for i in range(1, len(tokens) - 1):  # a separator between two digits belongs to the number
-        if kinds[i] == "W" and tokens[i].text in NUMBER_SEPARATORS and kinds[i - 1] == kinds[i + 1] == "N":
-            kinds[i] = "N"
+    for m in _NUMBER.finditer("".join(map(_stand_in, tokens))):  # a separator belongs to its number
+        for i in range(*m.span()):
+            if kinds[i] == "W":
+                kinds[i] = "N"
     marks = []
     for i, k in enumerate(kinds):
         if k != "W":
@@ -206,16 +228,8 @@ def _grouped_guess(tokens: list[Token], rtl: bool) -> list[int]:
         right = next((kinds[j] for j in range(i + 1, len(kinds)) if kinds[j] != "W"), None)
         if not rtl:
             marks.append("R" if left == right == "R" else "L")
-        elif left == right == "L":
-            marks.append("L")  # between two Latin words: a space, a bracket
-        else:  # a separator joining a Latin word and a number with nothing else between: FO-01
-            joined = (
-                {left, right} == {"L", "N"}
-                and tokens[i].text in NUMBER_SEPARATORS
-                and kinds[i - 1] != "W"
-                and kinds[i + 1] != "W"
-            )
-            marks.append("L" if joined else "R")
+        else:  # between two Latin words: a space, a bracket
+            marks.append("L" if left == right == "L" else "R")
     order = list(range(len(tokens)))
     flip = "L" if rtl else "R"
     if rtl:
@@ -245,33 +259,74 @@ def _stand_in(t: Token) -> str:
     return c
 
 
+def _find_order(tokens: list[Token], rtl: bool, before: str = "", after: str = "") -> list[int] | None:
+    """The logical order (visual indices) that the bidi algorithm lays out as `tokens` are drawn, or
+    None if the search finds none. `before` and `after` are the characters read just before and just
+    after the tokens, when these are a part of an RTL line."""
+    n, k = len(tokens), len(before)
+    guess = _grouped_guess(tokens, rtl)
+    context = [*range(k + n, k + n + len(after))][::-1], [*range(k)][::-1]
+    for _ in range(MAX_BIDI_ROUNDS + 1):  # the last round's guess is checked too
+        text = before + "".join(_stand_in(tokens[v]) for v in guess) + after
+        _, order = bidi_layout(one_number(text), rtl)
+        inner = [i - k for i in order if k <= i < k + n]
+        if [guess[i] for i in inner] == list(range(n)):
+            whole = [*context[0], *(k + i for i in inner), *context[1]]
+            if not (before or after) or order == whole:
+                return guess
+        nxt = [0] * n
+        for vpos, i in enumerate(inner):
+            nxt[i] = vpos
+        if nxt == guess:
+            break
+        guess = nxt
+    return None
+
+
+def _order_by_parts(tokens: list[Token]) -> list[int]:
+    """The logical order of an RTL line that no order lays out as a whole: each stretch between
+    right-to-left letters is solved by itself, and one that has no order either stays as it is
+    drawn, left to right."""
+    strong = [unicodedata.bidirectional(_stand_in(t)) in ("R", "AL") for t in tokens]
+    out: list[int] = []
+    end = len(tokens)
+    while end > 0:  # from the right end of the line, where reading starts
+        start = end - 1
+        if not strong[start]:
+            while start > 0 and not strong[start - 1]:
+                start -= 1
+            part = tokens[start:end]
+            before = _stand_in(tokens[end]) if end < len(tokens) else ""
+            after = _stand_in(tokens[start - 1]) if start > 0 else ""
+            order = _find_order(part, True, before, after) or _grouped_guess(part, True)
+            out += [start + v for v in order]
+        else:
+            out.append(start)
+        end = start
+    return out
+
+
 def visual_to_logical(tokens: list[Token], rtl: bool) -> list[Token]:
     """Tokens in visual order (left to right) -> logical order: the order whose layout by the
     Unicode bidi algorithm is the visual one. Brackets at right-to-left levels are mirrored (the
     glyph drawn at the right end of an RTL parenthesis looks like ")" and is logically "(").
 
-    Several logical orders can lay out the same way (`AB-۰۱-۲۰` and `۲۰-۰۱-AB` after Persian text
-    look alike); the first guess is the one a reader expects: the visual order reversed for an RTL
-    line, with every left-to-right stretch (Latin words, numbers and the separators between them)
-    kept as it is. When the algorithm lays that out otherwise (`۰۲-۱۲` after Persian letters is
-    drawn `۱۲-۰۲`), the levels of the current guess give the algorithm's reordering, whose inverse
-    applied to the visual order is the next guess, until the guess lays out as the visual order.
+    A number or code with separators inside it is one unit for the algorithm (`one_number`), so it is
+    always written as drawn. The first guess is the one a reader expects: the visual order reversed
+    for an RTL line, with every left-to-right stretch (Latin words, numbers) kept as it is. When the
+    algorithm lays that out otherwise, its reordering of the current guess, inverted and applied to
+    the visual order, is the next guess, until the guess lays out as the visual order.
+
+    Some lines have no such order (the producer placed the runs by other rules). A guess the search
+    gave up on is never used, since its digits may be mixed up: only the stretch that has no order
+    is kept as drawn, and the render check does not verify the line.
     """
-    n = len(tokens)
-    if n == 0:
+    if not tokens:
         return []
-    guess = _grouped_guess(tokens, rtl)  # guess[i] = visual index of logical token i
-    levels: list[int] = []
-    for _ in range(MAX_BIDI_ROUNDS):
-        levels, order = bidi_layout("".join(_stand_in(tokens[v]) for v in guess), rtl)
-        if [guess[i] for i in order] == list(range(n)):
-            break
-        nxt = [0] * n
-        for vpos, i in enumerate(order):
-            nxt[i] = vpos
-        if nxt == guess:
-            break
-        guess = nxt
+    guess = _find_order(tokens, rtl)  # guess[i] = visual index of logical token i
+    if guess is None:
+        guess = _order_by_parts(tokens) if rtl else _grouped_guess(tokens, rtl)
+    levels, _ = bidi_layout(one_number("".join(_stand_in(tokens[v]) for v in guess)), rtl)
     out = []
     for i, v in enumerate(guess):
         t = tokens[v]

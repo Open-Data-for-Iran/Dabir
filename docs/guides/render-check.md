@@ -32,7 +32,8 @@ whose font file is missing is `skipped` with the reason `no-font-file`.
 
 For each segment (a table cell, a column) of each line:
 
-1. The segment's text is laid out with the Unicode bidi algorithm, as a renderer would.
+1. The segment's text is laid out with the Unicode bidi algorithm, as a renderer would. A number with
+   separators inside it, such as `۱۲۳-۴۵۶۷`, is laid out as one number, left to right.
 2. Runs of one direction and one font are shaped with HarfBuzz from the bank font's own file.
 3. The shaped glyphs are compared with the page's, left to right: the same shapes (by outline key)
    in the same order, and, where the font itself places a glyph (a mark above a letter, a kerned

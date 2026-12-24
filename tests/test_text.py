@@ -1,3 +1,5 @@
+import random
+import re
 from pathlib import Path
 
 import polars as pl
@@ -10,7 +12,7 @@ from dabir.chars import glyph_chars
 from dabir.cli import main
 from dabir.identify import identify_fonts
 from dabir.pdf import read_pdf
-from dabir.text import ZWNJ, Token, page_lines, visual_to_logical
+from dabir.text import NUMBER_SEPARATORS, ZWNJ, Token, page_lines, visual_to_logical
 
 HIES = Path("C:/Users/amino/Work/HIESIR-Codebook/data/pdf")
 BANK = Path(__file__).resolve().parents[1] / "bank"
@@ -29,10 +31,55 @@ def test_numbers_keep_their_order_in_rtl():
     assert logical("۱۳۹۹ لاس") == "سال ۱۳۹۹"
     # after Persian letters, digits are Arabic numbers (bidi W2): "/" keeps one number in order ...
     assert logical("۱۴۰۱/۰۲/۰۳ خیرات") == "تاریخ ۱۴۰۱/۰۲/۰۳"
-    # ... but "-" does not join them (W4): a renderer draws logical ۲۰-۰۱ as ۰۱-۲۰
-    assert logical("۰۱-۲۰ دک") == "کد ۲۰-۰۱"
-    assert logical("۰۱-۲۰") == "۰۱-۲۰"  # with no letter before them they are European numbers
+    # ... and so does "-", though bidi alone (W4) would lay the two numbers out right to left
+    assert logical("۰۱-۲۰ دک") == "کد ۰۱-۲۰"
+    assert logical("۰۱-۲۰") == "۰۱-۲۰"
     assert logical("AB-۰۱-۲۰ دک") == "کد AB-۰۱-۲۰"  # after a Latin letter, too
+
+
+@pytest.mark.parametrize("separator", [*NUMBER_SEPARATORS, "--", "//"])
+@pytest.mark.parametrize("digits", ["0123456789", "۰۱۲۳۴۵۶۷۸۹", "٠١٢٣٤٥٦٧٨٩"])
+def test_a_number_with_separators_is_read_as_drawn(separator, digits):
+    for parts in (("12", "34"), ("123", "4567"), ("1403", "12", "345", "6")):
+        number = separator.join(parts).translate(str.maketrans("0123456789", digits))
+        assert logical(number) == number
+        assert logical(f"{number} دک") == f"کد {number}"
+        assert logical(f"تسا {number} دک") == f"کد {number} است"
+        assert logical(f"({number}) دک") == f"کد ({number})"
+        assert number in logical(f"file {number} دک", rtl=False)
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["۲۱-۰۲-FO-۰۱-۱۷", "۲۱۹-۹۰۲-FO-۰۱-۱۷", "12/34/A", "123/AB/4567", "AB-٠١", "1403/12/5-7", "12.5-13.75"],
+)
+def test_a_mixed_code_is_read_as_drawn(code):
+    assert logical(f"{code} دنس") == f"سند {code}"
+    assert logical(f"(لایر) ۱۲/۰۲ دک {code} دنس") == f"سند {code} کد ۱۲/۰۲ (ریال)"
+
+
+def test_a_row_of_dots_does_not_join_two_numbers():
+    # a contents line: the title ends in a year, the page number is at the left end
+    assert logical("۲۶........۱۴۰۵ لاس") == "سال ۱۴۰۵........۲۶"
+
+
+def test_a_spaced_dash_or_a_list_comma_is_not_inside_a_number():
+    assert logical("۱۲ - ۳۴ دک") == "کد ۳۴ - ۱۲"
+    assert logical("هام -۱۲") == "۱۲- ماه"
+
+
+def test_a_number_never_loses_its_digit_order():
+    rng = random.Random(0)
+    atoms = ["12", "345", "6789", "۱۲", "۳۴۵", "AB", "دک", "ب", " ", "-", "/", ".", "+", "_", "(", ")", "%"]
+    for _ in range(1500):
+        visual = "".join(rng.choice(atoms) for _ in range(rng.randint(2, 11)))
+        tokens = [Token(c, "space" if c == " " else "glyph", i) for i, c in enumerate(visual)]
+        for rtl in (True, False):
+            seqs = [t.seq for t in visual_to_logical(tokens, rtl)]
+            assert sorted(seqs) == list(range(len(visual)))
+            for m in re.finditer(r"\d+", visual):
+                at = seqs.index(m.start())
+                assert seqs[at : at + len(m[0])] == list(range(*m.span())), visual
 
 
 def test_brackets_are_mirrored_in_rtl():

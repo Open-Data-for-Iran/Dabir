@@ -32,7 +32,7 @@ def drawn(y, glyphs, x=100.0, size=10):
     return out
 
 
-# logical "با ۰۱-۱۲ (AB)": a Persian word, an Arabic number range, a Latin word in brackets
+# logical "با ۱۲-۰۱ (AB)": a Persian word, a number with a hyphen, a Latin word in brackets
 MIXED = ["parenleft", "A", "B", "parenright", None, "one", "two", "hyphen", "zero", "one", None]
 MIXED += ["alef.fina", "beh.init"]
 LONE_KEHEH = ["keheh"]  # ک alone (isolated); the same glyph is ك's final form
@@ -62,7 +62,7 @@ def test_a_mixed_line_redraws_the_page(tmp_path):
     lines, chars, fonts, bank = setup(tmp_path, drawn(700, MIXED))
     checks = check_lines(lines, chars, fonts, bank)
     row = by_line(lines, checks)[700]
-    assert row["text"] == "با ۰۱-۱۲ (AB)"
+    assert row["text"] == "با ۱۲-۰۱ (AB)"
     assert row["check"] == "verified", row
     assert row["glyphs"] == 11
 
@@ -83,15 +83,28 @@ def test_a_wrong_mapping_fails_on_that_glyph(tmp_path):
 
 
 def test_a_wrong_order_fails(tmp_path):
-    # the range drawn as a renderer draws logical ۱۲-۰۱: our text must not say ۰۱-۱۲
+    # a number with a hyphen is one number: read as drawn, and redrawn the same way
     swapped = ["one", "two", "hyphen", "zero", "one", None, "alef.fina", "beh.init"]
     lines, chars, fonts, bank = setup(tmp_path, drawn(700, swapped))
     row = by_line(lines, check_lines(lines, chars, fonts, bank))[700]
-    assert row["text"] == "با ۰۱-۱۲" and row["check"] == "verified"
+    assert row["text"] == "با ۱۲-۰۱" and row["check"] == "verified"
     # the same glyphs read in the other order give other text, and fail
     lines.tokens[(0, 0)][0].reverse()
     bad = check_lines(lines, chars, fonts, bank).to_dicts()[0]
     assert bad["check"] == "failed"
+
+
+def test_a_hyphenated_number_in_text_and_in_a_table_cell(tmp_path):
+    # drawn ۰۱۲-۰۱۲۱ after a Persian word, in a line and in the right cell of a ruled row, whose left
+    # cell holds the number alone
+    digits = {"0": "zero", "1": "one", "2": "two", "-": "hyphen"}
+    number = [digits[c] for c in "012-0121"]
+    word = [None, "alef.fina", "beh.init"]
+    table = b"90 490 200 30 re S 190 490 m 190 520 l S\n"
+    content = drawn(700, number + word) + table + drawn(500, number) + drawn(500, number + word, x=200)
+    lines, chars, fonts, bank = setup(tmp_path, content)
+    assert lines.lines.sort("line")["text"].to_list() == ["با ۰۱۲-۰۱۲۱", "با ۰۱۲-۰۱۲۱\t۰۱۲-۰۱۲۱"]
+    assert set(check_lines(lines, chars, fonts, bank)["check"]) == {"verified"}
 
 
 def test_a_gap_inside_a_word_is_counted_not_failed(tmp_path):

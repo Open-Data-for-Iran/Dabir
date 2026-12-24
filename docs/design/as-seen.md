@@ -546,14 +546,21 @@ uharfbuzz.
 
 **What it found in the text, and fixed in [text.py](../../src/dabir/text.py):**
 
-- *Number order.* Persian digits after Persian letters are Arabic numbers (bidi rule W2), and a `-`
-  between two Arabic numbers does not join them (W4): 1401's "(۰۱- ماه گذشته و ۱۲-۰۲ ماه گذشته)" is
-  drawn so and means months 02 to 12, which the old reversal read as ۱۲-۰۲. The logical order now
-  comes from the algorithm itself (`visual_to_logical`): the guess a reader expects (Latin words and
-  numbers kept left to right, a Latin word and a number joined only by a separator with nothing
-  else between) is kept when the algorithm lays it out as the page; otherwise the algorithm's
-  reordering is inverted until it does. Several orders can lay out alike (`AB-۰۱-۲۰` and
-  `۲۰-۰۱-AB` after Persian text); the first guess decides between them.
+- *Number order.* The logical order comes from the bidi algorithm itself (`visual_to_logical`): the
+  guess a reader expects (Latin words and numbers kept left to right) is kept when the algorithm
+  lays it out as the page; otherwise the algorithm's reordering is inverted until it does. A guess
+  the search gives up on is never used, since its digits may be mixed up: each stretch between
+  Persian letters is then solved by itself, and one with no order stays as drawn.
+- *Numbers with separators* (decided 2026-12-24). A number or code with separators inside it and no
+  spaces (`۱۲۳-۴۵۶۷`, `۲۱-۰۲-FO-۰۱-۱۷`; `NUMBER_SEPARATORS`) is one number, written as drawn. By the
+  algorithm alone, a `-` between two numbers after Persian letters does not join them (rules W2, W4),
+  so it would draw the text `۴۵۶۷-۱۲۳` that way; Dabir followed it at first, which broke identifiers.
+  Text and render check both lay such a number out as one unit (`one_number`), so a plain renderer
+  may show it with its parts the other way round. The cost: a range typed in Persian order is
+  written as drawn too. 1401's "(۰۱- ماه گذشته و ۰۲-۱۲ ماه گذشته)", months 02 to 12, is drawn, and
+  now read, ۱۲-۰۲. Table numbers too: the 1403 budget law draws table 22-3 as ۳-۲۲, and so it is
+  read. An exception for two short numbers was considered and rejected: the page does not say which
+  is meant (the 1405 law draws table 7-1 both ways), so the rule has no exceptions.
 - *Marks* follow the letter whose width covers their ink, whatever x their origin has.
 - *Joined letters split by justification.* A letter drawn in its initial or medial form, or a
   tatweel before a final or medial form, is joined to the next glyph, so the gap after it is never

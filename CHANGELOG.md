@@ -33,6 +33,8 @@ The first version: Persian text read from PDFs by glyph shape, with every charac
   gaps between glyphs, right-to-left text with numbers and Latin words in logical order. A drawn
   column border splits a line into segments whatever the gap, so a table's code and the text in the
   next column stay apart.
+  A number or code with separators inside it (`۱۲۳-۴۵۶۷`, `FO-۰۱-۱۷`) is written as it is drawn, left
+  to right.
 - **Blocks** (`page_blocks`, `dabir text`): paragraphs, headings and table cells, in reading order,
   separated by drawn rules where a table has them.
 - **Cells** (`page_cells`, `r.cells`, `cells.parquet`): the rectangles a page's drawn rules

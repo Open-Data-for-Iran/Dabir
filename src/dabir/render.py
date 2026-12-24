@@ -5,7 +5,8 @@ whose fonts are identified this can be tested without OCR. For each segment of a
 
 1. **Bidi.** The segment's logical text is laid out with the Unicode bidi algorithm (python-bidi,
    paragraph direction from the line), giving every character an embedding level and a place in
-   visual order.
+   visual order. A number with separators inside it is laid out as one number, left to right
+   (`text.one_number`).
 2. **Shaping.** Runs of one level and one bank font are shaped with HarfBuzz using the bank font's
    own file, with the whole segment as context (so joining across a font change is right). RTL
    runs come back in visual order, with brackets mirrored, as a renderer draws them.
@@ -40,7 +41,7 @@ import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
 from .bank import Bank
-from .text import Lines, Token, bidi_layout
+from .text import Lines, Token, bidi_layout, one_number
 
 TOLERANCE_EM = 0.02  # where the font places a glyph, the page's origin must be within this of shaping's
 
@@ -158,7 +159,7 @@ def check_segment(
             font_of.append(fid)
     if not text:
         return out
-    levels, order = bidi_layout("".join(map(chr, text)), rtl)
+    levels, order = bidi_layout(one_number("".join(map(chr, text))), rtl)
     # runs in logical order: one level, one font
     runs: list[tuple[int, int]] = []
     start = 0
