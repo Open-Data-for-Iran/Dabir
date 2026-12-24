@@ -296,3 +296,97 @@ def test_the_same_glyph_at_two_sizes_far_apart_is_no_duplicate(tmp_path):
     a, b = read_pdf(path).glyphs.sort("seq").to_dicts()
     assert (a["size"], b["size"]) == (12.96, 11.04)
     assert a["duplicate_of"] is None and b["duplicate_of"] is None
+
+
+def _clip_doc(tmp_path, content: bytes):
+    pdf = PDF()
+    path = tmp_path / "clip.pdf"
+    path.write_bytes(page_pdf({"F1": type0_font(pdf, sample_font())}, content, pdf))
+    return read_pdf(path)
+
+
+def test_glyphs_wholly_outside_the_clip_are_hidden(tmp_path):
+    # as in the footer of HIES 1403, page 62: a table cell's text drawn far below the cell it is clipped to
+    doc = _clip_doc(
+        tmp_path,
+        b"""
+q 200 200 100 300 re W n
+q 200 210 m 200 490 l 290 490 l 290 210 l W n
+BT /F1 10 Tf 1 0 0 1 210 400 Tm <0002> Tj ET
+BT /F1 10 Tf 1 0 0 1 210 42 Tm <00020001> Tj ET
+Q
+BT /F1 10 Tf 1 0 0 1 292 390 Tm <0002> Tj ET
+Q
+BT /F1 10 Tf 1 0 0 1 210 60 Tm <0002> Tj ET
+""",
+    )
+    assert [r["visible"] for r in rows_at(doc, 400)] == [True]
+    assert [r["visible"] for r in rows_at(doc, 42)] == [False, False]  # the letter and the space
+    assert [r["visible"] for r in rows_at(doc, 390)] == [True]  # Q: back to the outer clip
+    assert [r["visible"] for r in rows_at(doc, 60)] == [True]  # Q: no clip
+
+
+def test_a_glyph_partly_inside_the_clip_stays_visible(tmp_path):
+    # glyph 2's ink is x 101..105, y 400..404
+    doc = _clip_doc(
+        tmp_path,
+        b"""
+q 104 300 50 200 re W* n BT /F1 10 Tf 1 0 0 1 100 400 Tm <0002> Tj ET Q
+q 106 300 50 200 re W* n BT /F1 10 Tf 1 0 0 1 100 350 Tm <0002> Tj ET Q
+q 106 300 50 200 re W* n 4 w 2 Tr BT /F1 10 Tf 1 0 0 1 100 320 Tm <0002> Tj ET Q
+""",
+    )
+    assert [rows_at(doc, y)[0]["visible"] for y in (400, 350, 320)] == [True, False, True]  # last: stroked
+
+
+def test_clips_that_do_not_meet_hide_everything(tmp_path):
+    doc = _clip_doc(
+        tmp_path,
+        b"q 50 50 52 500 re W n 104 50 90 500 re W n BT /F1 10 Tf 1 0 0 1 100 400 Tm <0002> Tj ET Q",
+    )
+    assert not rows_at(doc, 400)[0]["visible"]
+
+
+def test_the_clip_follows_the_matrix_in_force(tmp_path):
+    doc = _clip_doc(
+        tmp_path,
+        b"""
+q 2 0 0 2 100 100 cm 0 0 50 50 re W n
+BT /F1 5 Tf 1 0 0 1 40 40 Tm <0002> Tj ET
+BT /F1 5 Tf 1 0 0 1 60 40.5 Tm <0002> Tj ET Q
+""",
+    )
+    assert rows_at(doc, 180)[0]["visible"] and not rows_at(doc, 181)[0]["visible"]
+
+
+def test_a_visible_glyph_is_no_copy_of_a_hidden_one(tmp_path):
+    draw = b" re W n BT /F1 10 Tf 1 0 0 1 100 400 Tm <0002> Tj ET Q\n"
+    doc = _clip_doc(tmp_path, b"q 300 300 50 200" + draw + b"q 90 300 50 200" + draw)
+    hidden, shown = rows_at(doc, 400)
+    assert not hidden["visible"] and shown["visible"] and shown["duplicate_of"] is None
+
+
+def test_a_form_clips_to_its_box_and_to_the_clip_it_is_drawn_under(tmp_path):
+    import pikepdf
+
+    def into_form(p) -> None:
+        page = p.pages[0]
+        form = pikepdf.Stream(p, page.Contents.read_bytes())
+        form.Type, form.Subtype = pikepdf.Name.XObject, pikepdf.Name.Form
+        form.BBox = pikepdf.Array([0, 180, 595, 842])
+        form.Resources = page.Resources
+        page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))
+        page.Contents = pikepdf.Stream(p, b"q 0 0 595 650 re W n /Fm0 Do Q")
+
+    doc = read_pdf(_rewrite(_sample_pdf(), tmp_path / "form.pdf", into_form))
+    seen = {y: rows_at(doc, y)[0]["visible"] for y in (700, 500, 400, 200, 150, 100)}
+    assert seen == {700: False, 500: True, 400: True, 200: True, 150: False, 100: False}
+
+
+@pytest.mark.corpus
+def test_1403_footer_leaves_out_two_clipped_digits():
+    path = HIES / "questionnaire_1403.pdf"
+    if not path.exists():
+        pytest.skip("HIES PDFs not present")
+    g = read_pdf(path, pages=[61]).glyphs
+    assert g.filter(~pl.col("visible"))["seq"].to_list() == [731, 732]
